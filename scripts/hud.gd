@@ -588,11 +588,12 @@ class _HUDCanvas extends Control:
 		var m_cx := mm.position.x + mm.size.x * 0.5
 		var m_cz := mm.position.y + mm.size.y * 0.5
 		var sc := (mm.size.x * 0.5) / mr
-		# Roads
-		var rx := m_cx + (-4.6 - p.global_position.x) * sc
-		var rz := m_cz + (-54.0 - p.global_position.z) * sc
-		_clipped_rect(mm, Rect2(rx, rz, 9.2 * sc, 108.0 * sc), Color(0.32, 0.34, 0.36))
-		_clipped_rect(mm, Rect2(m_cx + (-54.0 - p.global_position.x) * sc, m_cz + (-4.6 - p.global_position.z) * sc, 108.0 * sc, 9.2 * sc), Color(0.32, 0.34, 0.36))
+		# Roads (drawn from WorldBuilder.WORLD_HALF)
+		var wh := WorldBuilder.WORLD_HALF
+		var rx := m_cx + (-4.8 - p.global_position.x) * sc
+		var rz := m_cz + (-wh - p.global_position.z) * sc
+		_clipped_rect(mm, Rect2(rx, rz, 9.6 * sc, (wh * 2.0) * sc), Color(0.32, 0.34, 0.36))
+		_clipped_rect(mm, Rect2(m_cx + (-wh - p.global_position.x) * sc, m_cz + (-4.8 - p.global_position.z) * sc, (wh * 2.0) * sc, 9.6 * sc), Color(0.32, 0.34, 0.36))
 		for rc in WorldBuilder.minimap_rects:
 			_clipped_rect(mm, Rect2(m_cx + (float(rc["x"]) - p.global_position.x) * sc, m_cz + (float(rc["z"]) - p.global_position.z) * sc, float(rc["w"]) * sc, float(rc["h"]) * sc), rc["c"])
 		if hud.main_ref:
@@ -614,7 +615,7 @@ class _HUDCanvas extends Control:
 		var mc := Vector2(m_cx, m_cz)
 		draw_colored_polygon(PackedVector2Array([mc, mc + fwd2 * 22 - side2 * 12, mc + fwd2 * 22 + side2 * 12]), Color(1, 1, 1, 0.22))
 		draw_colored_polygon(PackedVector2Array([mc + fwd2 * 6, mc - fwd2 * 4 - side2 * 4.5, mc - fwd2 * 4 + side2 * 4.5]), Color.WHITE)
-		draw_string(font, Vector2(mm.position.x + 6, mm.end.y - 6), "GODOT 4 · v0.3", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.85))
+		draw_string(font, Vector2(mm.position.x + 6, mm.end.y - 6), "GODOT 4 · v0.4", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.85))
 
 		# HP + Boost + Armor badges above bottom weapon bar
 		var bar_w := 360.0

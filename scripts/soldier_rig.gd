@@ -1,6 +1,8 @@
 class_name SoldierRig
 extends Node3D
 
+signal foot_stepped(is_left: bool)
+
 var anim_player: AnimationPlayer = null
 var anim_tree: AnimationTree = null
 var state_machine: AnimationNodeStateMachinePlayback = null
@@ -9,6 +11,7 @@ var model_root: Node3D = null
 var weapon_pivot: Node3D = null
 var gun_node: Node3D = null
 var _modifier: _ALSModifier = null
+var _mesh_nodes: Array[MeshInstance3D] = []
 var current_state := ""
 var fallback_mode := false
 
@@ -32,16 +35,29 @@ var aim_pitch := 0.0
 var aim_blend := 0.0
 var ads_blend := 0.0
 var reload_prog := -1.0
+var bolt_prog := -1.0
 var crouch_blend := 0.0
 var prone_blend := 0.0
 var airborne_blend := 0.0
 var sprint_blend := 0.0
+var run_blend := 0.0
 var vault_blend := 0.0
 var strafe_lean := 0.0
 var crawl_phase := 0.0
 var walk_phase := 0.0
+var move_speed := 0.0
 var recoil_kick := 0.0
 var has_weapon := false
+var jump_mode := 0 # 0=stand, 1=walk, 2=run
+var air_vel_y := 0.0
+var is_grounded := true
+var fpp_shadows_only := false
+
+# Physical foot contact tracking
+var _prev_l_foot_y := 0.25
+var _prev_r_foot_y := 0.25
+var _l_step_cd := 0.0
+var _r_step_cd := 0.0
 
 # Computed weapon grip & foregrip targets in SoldierRig-local space
 var grip_r_local := Vector3(0.18, 1.24, -0.26)
@@ -114,10 +130,8 @@ static func _get_shared_lib(target_sk: Skeleton3D, sk_path: String) -> Animation
 				bone_name = bone_name.split(":")[-1]
 			if target_sk.find_bone(bone_name) < 0:
 				continue
-			# Only copy Pelvis position (and strip horizontal root motion X/Z so model stays INSIDE capsule!)
 			if ttype == Animation.TYPE_POSITION_3D and bone_name != "Bip01 Pelvis":
 				continue
-			# Walk/stroll/start/stop ONLY drive lower body so arms NEVER flail out of rifle hold!
 			if is_move and not _is_lower_body_bone(bone_name):
 				continue
 			var nti := na.add_track(ttype)
@@ -129,7 +143,6 @@ static func _get_shared_lib(target_sk: Skeleton3D, sk_path: String) -> Animation
 				var val = src.track_get_key_value(ti, ki)
 				if ttype == Animation.TYPE_POSITION_3D and bone_name == "Bip01 Pelvis":
 					var v: Vector3 = val
-					# Lock X=0, Z=0 (kills root-motion drift/loop teleport!) — keep Y vertical bob only!
 					val = Vector3(0.0, v.y, 0.0)
 				na.track_insert_key(nti, t, val)
 		if na.get_track_count() > 0:
@@ -139,7 +152,6 @@ static func _get_shared_lib(target_sk: Skeleton3D, sk_path: String) -> Animation
 	return _shared_lib
 
 func setup(avatar_idx: int = 0, tint: Color = Color(1, 1, 1), is_player: bool = false) -> void:
-	# Always build weapon_pivot first in SoldierRig local space (forward = -Z, right = +X, up = +Y)
 	weapon_pivot = Node3D.new()
 	weapon_pivot.name = "WeaponPivot"
 	add_child(weapon_pivot)
@@ -159,12 +171,13 @@ func setup(avatar_idx: int = 0, tint: Color = Color(1, 1, 1), is_player: bool = 
 		_build_fallback(tint)
 		return
 
-	# Crisp shadows + optional tint
 	var meshes: Array[Node] = []
 	_collect_meshes(model_root, meshes)
+	_mesh_nodes.clear()
 	for n in meshes:
 		var mi := n as MeshInstance3D
 		if mi:
+			_mesh_nodes.append(mi)
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			if not is_player and tint != Color(1, 1, 1):
 				for s in range(mi.get_surface_override_material_count()):
@@ -176,7 +189,6 @@ func setup(avatar_idx: int = 0, tint: Color = Color(1, 1, 1), is_player: bool = 
 
 	_cache_bones()
 
-	# Build AnimationPlayer with root-motion-stripped & lower-body-filtered library
 	anim_player = AnimationPlayer.new()
 	anim_player.name = "AnimPlayer"
 	model_root.add_child(anim_player)
@@ -187,10 +199,19 @@ func setup(avatar_idx: int = 0, tint: Color = Color(1, 1, 1), is_player: bool = 
 
 	_build_als_animation_tree()
 
-	# Native Godot 4.3+ SkeletonModifier3D runs cleanly AFTER AnimationTree pose & BEFORE skinning!
 	_modifier = _ALSModifier.new()
 	_modifier.rig = self
 	skeleton.add_child(_modifier)
+
+func set_fpp_hidden(hide_mesh: bool) -> void:
+	if fpp_shadows_only == hide_mesh:
+		return
+	fpp_shadows_only = hide_mesh
+	for mi in _mesh_nodes:
+		if is_instance_valid(mi):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if hide_mesh else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	if weapon_pivot:
+		weapon_pivot.visible = not hide_mesh
 
 func _cache_bones() -> void:
 	b_pelvis = skeleton.find_bone("Bip01 Pelvis")
@@ -247,7 +268,7 @@ func _build_als_animation_tree() -> void:
 
 	var t_start := AnimationNodeStateMachineTransition.new(); t_start.xfade_time = 0.0
 	sm.add_transition("Start", "Idle", t_start)
-	var t_im := AnimationNodeStateMachineTransition.new(); t_im.xfade_time = 0.16
+	var t_im := AnimationNodeStateMachineTransition.new(); t_im.xfade_time = 0.14
 	sm.add_transition("Idle", "Move", t_im)
 	var t_mi := AnimationNodeStateMachineTransition.new(); t_mi.xfade_time = 0.16
 	sm.add_transition("Move", "Idle", t_mi)
@@ -271,7 +292,14 @@ func _build_als_animation_tree() -> void:
 	anim_tree.advance(randf_range(0.02, 0.25))
 	current_state = "Idle"
 
-func update_locomotion(spd_xz: float, want_sprint: bool, turn_dir: int = 0) -> void:
+func update_locomotion(spd_xz: float, want_sprint: bool, turn_dir: int = 0, delta: float = 0.016) -> void:
+	move_speed = spd_xz
+	_l_step_cd = maxf(0.0, _l_step_cd - delta)
+	_r_step_cd = maxf(0.0, _r_step_cd - delta)
+	# Smooth run blend for athletic sprint stride vs walk
+	var target_run := clampf((spd_xz - 4.9) / 2.1, 0.0, 1.0) if (is_grounded and crouch_blend < 0.25 and prone_blend < 0.25) else 0.0
+	run_blend = lerpf(run_blend, target_run, 1.0 - exp(-12.0 * delta))
+
 	_update_weapon_pivot()
 	if anim_tree == null or state_machine == null:
 		return
@@ -279,7 +307,7 @@ func update_locomotion(spd_xz: float, want_sprint: bool, turn_dir: int = 0) -> v
 	if spd_xz > 0.32:
 		next_state = "Move"
 		anim_tree.set("parameters/SM/Move/blend_position", clampf(spd_xz, 0.0, 7.5))
-		var tscale := clampf(spd_xz / (4.4 if want_sprint else 3.2), 0.72, 1.80)
+		var tscale := clampf(spd_xz / (4.4 if want_sprint else 3.2), 0.72, 1.65)
 		anim_tree.set("parameters/Speed/scale", tscale)
 	else:
 		anim_tree.set("parameters/Speed/scale", 1.0)
@@ -291,38 +319,111 @@ func update_locomotion(spd_xz: float, want_sprint: bool, turn_dir: int = 0) -> v
 		current_state = next_state
 		state_machine.travel(next_state)
 
+func _weapon_pose_profile() -> Dictionary:
+	match current_gun_id:
+		"akm":
+			return {
+				"base": Vector3(0.17, 1.29, -0.19),
+				"grip_r": Vector3(0.0, -0.078, 0.09),
+				"grip_l": Vector3(-0.015, -0.035, -0.24),
+				"kick_z": 0.075, "climb_x": 0.14
+			}
+		"ump":
+			return {
+				"base": Vector3(0.15, 1.31, -0.13),
+				"grip_r": Vector3(0.0, -0.072, 0.07),
+				"grip_l": Vector3(-0.012, -0.032, -0.16),
+				"kick_z": 0.042, "climb_x": 0.06
+			}
+		"k98":
+			return {
+				"base": Vector3(0.17, 1.30, -0.20),
+				"grip_r": Vector3(0.0, -0.055, 0.12),
+				"grip_l": Vector3(-0.015, -0.030, -0.29),
+				"kick_z": 0.11, "climb_x": 0.20
+			}
+		"s1897":
+			return {
+				"base": Vector3(0.17, 1.28, -0.19),
+				"grip_r": Vector3(0.0, -0.065, 0.11),
+				"grip_l": Vector3(-0.015, -0.035, -0.25),
+				"kick_z": 0.12, "climb_x": 0.22
+			}
+		_:
+			return {
+				"base": Vector3(0.16, 1.30, -0.18),
+				"grip_r": Vector3(0.0, -0.075, 0.09),
+				"grip_l": Vector3(-0.015, -0.035, -0.22),
+				"kick_z": 0.058, "climb_x": 0.09
+			}
+
 func _update_weapon_pivot() -> void:
 	if weapon_pivot == null:
 		return
-	# Compute crisp world-aligned weapon pocket in SoldierRig local space (forward = -Z, right = +X, up = +Y)
+	var prof := _weapon_pose_profile()
 	var crouch_drop := crouch_blend * 0.32 + prone_blend * 0.85
-	var base_pos := Vector3(0.16 + lean_amt * 0.14, 1.30 - crouch_drop, -0.18)
-	var sprint_off := Vector3(-0.07, -0.10, 0.04) * sprint_blend
+	var base_pos: Vector3 = prof["base"] + Vector3(lean_amt * 0.14, -crouch_drop, 0.0)
+	# When firing while running (aim_blend=1), keep rifle raised to hip-fire instead of chest carry!
+	var carry_sprint := sprint_blend * (1.0 - aim_blend * 0.82)
+	var sprint_off := Vector3(-0.07, -0.09, 0.04) * carry_sprint
 	var ads_off := Vector3(-0.05, 0.11, 0.02) * ads_blend
-	var rel_off := Vector3(0.0, 0.0, 0.0)
+	var rel_off := Vector3.ZERO
 	var rel_tilt := 0.0
 	if reload_prog >= 0.0:
-		var rp := sin(clampf(reload_prog, 0.0, 1.0) * PI)
-		rel_off = Vector3(-0.04 * rp, -0.07 * rp, 0.04 * rp)
-		rel_tilt = rp * 0.42
+		var rp := clampf(reload_prog, 0.0, 1.0)
+		var arc := sin(rp * PI)
+		var seat_bump := exp(-pow((rp - 0.56) * 14.0, 2.0)) * 0.035
+		rel_off = Vector3(-0.04 * arc, -0.07 * arc + seat_bump, 0.04 * arc)
+		rel_tilt = arc * 0.44
 
-	var recoil_z := recoil_kick * 0.06
-	var sway_y := sin(walk_phase * 2.0) * 0.012 * (1.0 - ads_blend)
-	weapon_pivot.position = base_pos + sprint_off + ads_off + rel_off + Vector3(0, sway_y, recoil_z)
+	var recoil_z := recoil_kick * float(prof["kick_z"])
+	var bob_amp := (0.024 if run_blend > 0.3 else 0.012) * (1.0 - ads_blend * 0.8)
+	var sway_y := sin(walk_phase * 2.0) * bob_amp
+	var sway_x := cos(walk_phase) * bob_amp * 0.45
+	weapon_pivot.position = base_pos + sprint_off + ads_off + rel_off + Vector3(sway_x, sway_y, recoil_z)
 
-	# Forward barrel points strictly down -Z, pitches with camera aim, rolls with lean/peek
-	var pitch_x := clampf(aim_pitch, -0.9, 0.9) * (1.0 - sprint_blend * 0.8) - sprint_blend * 0.28 + recoil_kick * 0.09
-	var yaw_y := sprint_blend * 0.58 - rel_tilt * 0.35
+	var pitch_x := clampf(aim_pitch, -0.9, 0.9) * (1.0 - carry_sprint * 0.8) - carry_sprint * 0.25 + recoil_kick * float(prof["climb_x"])
+	var yaw_y := carry_sprint * 0.58 - rel_tilt * 0.32
 	var roll_z := -lean_amt * 0.18 + rel_tilt * 0.55
 	weapon_pivot.rotation = Vector3(pitch_x, yaw_y, roll_z)
 
-	# Cache exact world-space->rig-local grip & foregrip points for 2-bone arm IK!
 	var xf := weapon_pivot.transform
-	grip_r_local = xf * Vector3(0.0, -0.075, 0.09)
-	grip_l_local = xf * Vector3(-0.015, -0.035, -0.22 - (0.04 if reload_prog >= 0.0 else 0.0))
+	var gr_local: Vector3 = prof["grip_r"]
+	var gl_local: Vector3 = prof["grip_l"]
+
+	# 3-stage tactile reload hand paths
 	if reload_prog >= 0.0:
-		var drop := sin(clampf(reload_prog, 0.0, 1.0) * PI) * 0.20
-		grip_l_local.y -= drop
+		var rp := clampf(reload_prog, 0.0, 1.0)
+		if rp < 0.36:
+			# Stage 1: Mag out -> reach down to waist pouch
+			var u := sin((rp / 0.36) * PI * 0.5)
+			gl_local = gl_local.lerp(Vector3(-0.06, -0.28, 0.10), u)
+		elif rp < 0.70:
+			# Stage 2: Mag in -> insert into magwell
+			var u := clampf((rp - 0.36) / 0.34, 0.0, 1.0)
+			gl_local = Vector3(-0.06, -0.28, 0.10).lerp(Vector3(0.0, -0.10, -0.05), smoothstep(0.0, 1.0, u))
+		else:
+			# Stage 3: Charging handle rack -> pull back & return to foregrip
+			var u := clampf((rp - 0.70) / 0.30, 0.0, 1.0)
+			if u < 0.5:
+				var pull := sin((u / 0.5) * PI)
+				if current_gun_id in ["akm", "k98"]:
+					gr_local = gr_local.lerp(Vector3(0.05, 0.04, 0.06 + pull * 0.07), 0.9)
+				else:
+					gl_local = Vector3(0.0, -0.10, -0.05).lerp(Vector3(-0.05, 0.03, -0.10 + pull * 0.08), 0.95)
+			else:
+				var back := (u - 0.5) / 0.5
+				gl_local = Vector3(-0.05, 0.03, -0.10).lerp(prof["grip_l"], smoothstep(0.0, 1.0, back))
+	elif bolt_prog >= 0.0:
+		# K98k bolt-action or S1897 pump-action cycle
+		var bp := sin(clampf(bolt_prog, 0.0, 1.0) * PI)
+		if current_gun_id == "k98":
+			gr_local += Vector3(0.05 * bp, 0.07 * bp, 0.09 * bp)
+		elif current_gun_id == "s1897":
+			gl_local += Vector3(0.0, 0.0, 0.12 * bp)
+
+	grip_r_local = xf * gr_local
+	grip_l_local = xf * gl_local
 	var bl := 0.78
 	if current_gun_id != "" and WeaponData.WEAPONS.has(current_gun_id):
 		bl = float(WeaponData.WEAPONS[current_gun_id]["length"])
@@ -371,6 +472,18 @@ func _aim_bone_global(bi: int, target_dir_sk: Vector3, hint_up: Vector3) -> void
 	var desired_b := _basis_along_x(target_dir_sk, hint_up)
 	skeleton.set_bone_pose_rotation(bi, (parent_b.inverse() * desired_b).get_rotation_quaternion())
 
+func _blend_bone_dir(bi: int, target_dir_sk: Vector3, hint_up: Vector3, weight: float) -> void:
+	if bi < 0 or weight <= 0.005: return
+	if weight >= 0.995:
+		_aim_bone_global(bi, target_dir_sk, hint_up)
+		return
+	var cur_q := skeleton.get_bone_pose_rotation(bi)
+	var p := skeleton.get_bone_parent(bi)
+	var parent_b := _get_fk_pose(p).basis if p >= 0 else Basis.IDENTITY
+	var desired_b := _basis_along_x(target_dir_sk, hint_up)
+	var target_q := (parent_b.inverse() * desired_b).get_rotation_quaternion()
+	skeleton.set_bone_pose_rotation(bi, cur_q.slerp(target_q, weight))
+
 func _solve_arm_ik(b_upper: int, b_fore: int, b_hand: int, target_sk: Vector3, elbow_pole_sk: Vector3) -> void:
 	if b_upper < 0 or b_fore < 0 or b_hand < 0:
 		return
@@ -393,28 +506,94 @@ func _solve_arm_ik(b_upper: int, b_fore: int, b_hand: int, target_sk: Vector3, e
 		pole_proj = pole_proj.normalized()
 	var elbow_pos := sh_pos + dir * (l1 * cos_a) + pole_proj * (l1 * sin_a)
 	var u_dir := elbow_pos - sh_pos
-	var f_dir := target_sk - elbow_pos
 	_aim_bone_global(b_upper, u_dir, Vector3.UP)
 	var real_elbow := _get_fk_pose(b_fore).origin
 	_aim_bone_global(b_fore, target_sk - real_elbow, Vector3.UP)
 	_aim_bone_global(b_hand, target_sk - real_elbow, Vector3.UP)
 
+func _apply_run_legs(w: float) -> void:
+	# Athletic running biomechanics in Skeleton3D space (+Z fwd, -Y down, +X left)
+	var ph := walk_phase
+	for side in [0, 1]:
+		var p := ph if side == 0 else (ph + PI)
+		var s := sin(p)
+		var c := cos(p)
+		var lat := 0.06 if side == 0 else -0.06
+		# Thigh drives high forward (+Z) and kicks back (-Z)
+		var th_z := 0.72 * s if s >= 0.0 else 0.54 * s
+		var th_y := -0.76 + 0.16 * maxf(0.0, s)
+		# Calf bends deeply during swing recovery, extends before heel strike
+		var swing_bend := clampf(0.45 - 0.55 * s + 0.35 * c, 0.0, 1.0)
+		var cf_z := lerpf(0.18, -0.84, swing_bend)
+		var cf_y := lerpf(-0.98, -0.54, swing_bend)
+		var b_th := b_l_thigh if side == 0 else b_r_thigh
+		var b_cf := b_l_calf if side == 0 else b_r_calf
+		_blend_bone_dir(b_th, Vector3(lat, th_y, th_z), Vector3.FORWARD, w)
+		_blend_bone_dir(b_cf, Vector3(lat * 0.4, cf_y, cf_z), Vector3.FORWARD, w)
+
+func _apply_crouch_legs(cr: float) -> void:
+	# Animated crouch idle + crouch-walk stride!
+	var cm := clampf(move_speed / 2.6, 0.0, 1.0)
+	var ph := walk_phase
+	var l_sw := sin(ph) * cm
+	var r_sw := sin(ph + PI) * cm
+	# Idle squat has slight asymmetric stance; moving swings bent knees cleanly
+	var l_th := Vector3(0.09, -0.58 + 0.08 * l_sw, 0.66 + 0.36 * l_sw)
+	var r_th := Vector3(-0.09, -0.62 + 0.08 * r_sw, 0.52 + 0.36 * r_sw)
+	var l_cf := Vector3(0.04, -0.82, -0.58 + 0.30 * cos(ph) * cm)
+	var r_cf := Vector3(-0.04, -0.80, -0.66 + 0.30 * cos(ph + PI) * cm)
+	_blend_bone_dir(b_l_thigh, l_th, Vector3.FORWARD, cr)
+	_blend_bone_dir(b_r_thigh, r_th, Vector3.FORWARD, cr)
+	_blend_bone_dir(b_l_calf, l_cf, Vector3.FORWARD, cr)
+	_blend_bone_dir(b_r_calf, r_cf, Vector3.FORWARD, cr)
+
+func _apply_jump_legs(ab: float) -> void:
+	# Differentiate Stand Jump (0), Walk Jump (1), and Running Jump (2)
+	var fall_t := clampf((-air_vel_y - 1.5) / 5.5, 0.0, 1.0)
+	var l_th: Vector3; var r_th: Vector3; var l_cf: Vector3; var r_cf: Vector3
+	if jump_mode == 2:
+		# Running leap / hurdle: high lead knee, stretched trailing leg
+		l_th = Vector3(0.08, -0.54, 0.84).lerp(Vector3(0.08, -0.78, 0.55), fall_t)
+		r_th = Vector3(-0.08, -0.84, -0.52).lerp(Vector3(-0.08, -0.94, 0.12), fall_t)
+		l_cf = Vector3(0.0, -0.56, -0.82).lerp(Vector3(0.0, -0.88, -0.45), fall_t)
+		r_cf = Vector3(0.0, -0.78, -0.62).lerp(Vector3(0.0, -0.92, -0.35), fall_t)
+	elif jump_mode == 1:
+		# Walk jump: moderate natural stride split
+		l_th = Vector3(0.08, -0.74, 0.62).lerp(Vector3(0.08, -0.88, 0.36), fall_t)
+		r_th = Vector3(-0.08, -0.90, -0.26).lerp(Vector3(-0.08, -0.95, 0.08), fall_t)
+		l_cf = Vector3(0.0, -0.78, -0.56).lerp(Vector3(0.0, -0.92, -0.32), fall_t)
+		r_cf = Vector3(0.0, -0.88, -0.42).lerp(Vector3(0.0, -0.94, -0.25), fall_t)
+	else:
+		# Stand jump: balanced hop tuck
+		l_th = Vector3(0.08, -0.82, 0.45)
+		r_th = Vector3(-0.08, -0.88, 0.30)
+		l_cf = Vector3(0.0, -0.82, -0.54)
+		r_cf = Vector3(0.0, -0.86, -0.44)
+	_blend_bone_dir(b_l_thigh, l_th, Vector3.FORWARD, ab)
+	_blend_bone_dir(b_r_thigh, r_th, Vector3.FORWARD, ab)
+	_blend_bone_dir(b_l_calf, l_cf, Vector3.FORWARD, ab)
+	_blend_bone_dir(b_r_calf, r_cf, Vector3.FORWARD, ab)
+
 func _apply_als_modifier() -> void:
 	if skeleton == null:
 		return
-	# 1. Strip horizontal Pelvis drift unconditionally + apply crouch/prone vertical drop
+	# 1. Strip horizontal Pelvis drift unconditionally + apply run bounce / crouch / prone drop
 	if b_pelvis >= 0:
 		var pp := skeleton.get_bone_pose_position(b_pelvis)
 		pp.x = 0.0
 		pp.z = 0.0
-		pp.y = clampf(pp.y, 0.80, 0.95) - crouch_blend * 0.28 - prone_blend * 0.58
+		var run_bounce := absf(cos(walk_phase)) * 0.045 * run_blend
+		var crouch_bob := absf(sin(walk_phase)) * 0.022 * crouch_blend * clampf(move_speed / 2.6, 0.0, 1.0)
+		pp.y = clampf(pp.y, 0.80, 0.95) + run_bounce - crouch_blend * 0.30 + crouch_bob - prone_blend * 0.58
 		skeleton.set_bone_pose_position(b_pelvis, pp)
 
-	# 2. Spine lean, sprint pitch, aim pitch, crouch hunch (Bip01 Spine X=up, Y=fwd(+Z), Z=left(+X))
+	# 2. Spine lean, sprint pitch, jump pitch, aim pitch, crouch hunch
 	var pitch_sp := aim_pitch * 0.42
+	var jump_lean := 0.20 * airborne_blend if jump_mode == 2 else (0.08 * airborne_blend if jump_mode == 1 else 0.0)
+	var eff_sprint := sprint_blend * (1.0 - aim_blend * 0.65)
 	if b_spine >= 0:
 		var q := skeleton.get_bone_pose_rotation(b_spine)
-		q = q * Quaternion.from_euler(Vector3(0.0, 0.0, sprint_blend * 0.14 + crouch_blend * 0.20 + vault_blend * 0.28))
+		q = q * Quaternion.from_euler(Vector3(0.0, 0.0, eff_sprint * 0.16 + crouch_blend * 0.22 + vault_blend * 0.28 + jump_lean))
 		skeleton.set_bone_pose_rotation(b_spine, q)
 	if b_spine1 >= 0:
 		var q1 := skeleton.get_bone_pose_rotation(b_spine1)
@@ -422,34 +601,40 @@ func _apply_als_modifier() -> void:
 		skeleton.set_bone_pose_rotation(b_spine1, q1)
 	if b_spine2 >= 0:
 		var q2 := skeleton.get_bone_pose_rotation(b_spine2)
-		q2 = q2 * Quaternion.from_euler(Vector3(-lean_amt * 0.16, 0.0, pitch_sp * 0.45))
+		q2 = q2 * Quaternion.from_euler(Vector3(-lean_amt * 0.16, 0.0, pitch_sp * 0.45 - recoil_kick * 0.07))
 		skeleton.set_bone_pose_rotation(b_spine2, q2)
 
-	# 3. Crouch knee/thigh tuck (in skeleton space avatar faces +Z, right=-X, left=+X)
-	if crouch_blend > 0.02:
-		var cr := crouch_blend * (1.0 - prone_blend)
-		_aim_bone_global(b_l_thigh, Vector3(0.10, -0.58, 0.81).lerp(Vector3(0.08, -1.0, 0.04), 1.0 - cr), Vector3.FORWARD)
-		_aim_bone_global(b_r_thigh, Vector3(-0.10, -0.62, 0.78).lerp(Vector3(-0.08, -1.0, 0.04), 1.0 - cr), Vector3.FORWARD)
-		_aim_bone_global(b_l_calf, Vector3(0.04, -0.92, -0.38).lerp(Vector3(0.0, -1.0, -0.05), 1.0 - cr), Vector3.FORWARD)
-		_aim_bone_global(b_r_calf, Vector3(-0.04, -0.90, -0.44).lerp(Vector3(0.0, -1.0, -0.05), 1.0 - cr), Vector3.FORWARD)
-
-	# 4. Airborne tuck
+	# 3. Athletic Run Stride / Crouch Walk / Jump-on-Walk vs Jump-on-Run
+	if run_blend > 0.04 and airborne_blend < 0.25 and crouch_blend < 0.25:
+		_apply_run_legs(run_blend * (1.0 - airborne_blend))
+	if crouch_blend > 0.02 and prone_blend < 0.5:
+		_apply_crouch_legs(crouch_blend * (1.0 - prone_blend) * (1.0 - airborne_blend * 0.6))
 	if airborne_blend > 0.05:
-		var ab := airborne_blend
-		_aim_bone_global(b_l_thigh, Vector3(0.08, -0.78, 0.62), Vector3.FORWARD)
-		_aim_bone_global(b_r_thigh, Vector3(-0.08, -0.92, 0.36), Vector3.FORWARD)
-		_aim_bone_global(b_l_calf, Vector3(0.0, -0.72, -0.69 * ab), Vector3.FORWARD)
-		_aim_bone_global(b_r_calf, Vector3(0.0, -0.84, -0.52 * ab), Vector3.FORWARD)
+		_apply_jump_legs(airborne_blend)
+
+	# 4. Physical Foot-Bone Ground-Contact Detection (emit foot_stepped when boot hits floor!)
+	if is_grounded and move_speed > 0.35 and prone_blend < 0.5:
+		var thr := 0.145 if crouch_blend < 0.4 else 0.165
+		if b_l_foot >= 0:
+			var ly := _get_fk_pose(b_l_foot).origin.y
+			if ly <= thr and _prev_l_foot_y > thr and _l_step_cd <= 0.0:
+				_l_step_cd = 0.20
+				emit_signal("foot_stepped", true)
+			_prev_l_foot_y = ly
+		if b_r_foot >= 0:
+			var ry := _get_fk_pose(b_r_foot).origin.y
+			if ry <= thr and _prev_r_foot_y > thr and _r_step_cd <= 0.0:
+				_r_step_cd = 0.20
+				emit_signal("foot_stepped", false)
+			_prev_r_foot_y = ry
 
 	# 5. Analytical 2-Bone IK locking BOTH hands cleanly to rifle pistol grip & foregrip!
 	if has_weapon or vault_blend > 0.05:
-		# Convert SoldierRig-local grip targets (fwd=-Z, right=+X) into Skeleton3D space (rotated PI -> fwd=+Z, right=-X!)
 		var t_r := Vector3(-grip_r_local.x, grip_r_local.y, -grip_r_local.z)
 		var t_l := Vector3(-grip_l_local.x, grip_l_local.y, -grip_l_local.z)
 		if vault_blend > 0.05:
 			t_r = t_r.lerp(Vector3(-0.28, 1.55, 0.45), vault_blend)
 			t_l = t_l.lerp(Vector3(0.28, 1.55, 0.45), vault_blend)
-		# Natural downward/outward elbow poles in Skeleton3D space
 		var pole_r := Vector3(-0.55, 1.02, -0.18)
 		var pole_l := Vector3(0.42, 0.96, 0.05)
 		_solve_arm_ik(b_r_uarm, b_r_farm, b_r_hand, t_r, pole_r)

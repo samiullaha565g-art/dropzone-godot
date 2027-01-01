@@ -335,11 +335,57 @@ def make_sfx():
     b = [0.0] * int(SR * 0.12); add_tone(b, 0.0, 0.07, 940, 390, 0.65, "tri"); write_wav("hit_body.wav", b)
     b = [0.0] * int(SR * 0.18); add_tone(b, 0.0, 0.12, 1850, 740, 0.72, "sine"); add_tone(b, 0.015, 0.07, 2900, 1200, 0.35, "tri"); write_wav("hit_head.wav", b)
 
-    # Impacts, shell ping, pickup, step, land, explosion
+    # Impacts, shell ping, pickup, material footsteps & landings, explosion
     b = [0.0] * int(SR * 0.09); add_tone(b, 0.0, 0.04, 4200, 3600, 0.28, "sine"); write_wav("shell_ping.wav", b)
     b = [0.0] * int(SR * 0.14); add_tone(b, 0.0, 0.045, 560, 560, 0.4, "sine"); add_tone(b, 0.045, 0.09, 840, 840, 0.45, "sine"); write_wav("pickup.wav", b)
     b = [0.0] * int(SR * 0.10); add_noise(b, 0.0, 0.06, 0.38, lp=0.18, decay=6.5); write_wav("step.wav", b)
     b = [0.0] * int(SR * 0.22); add_noise(b, 0.0, 0.15, 0.55, lp=0.12, decay=5.5); add_tone(b, 0.0, 0.11, 110, 42, 0.5, "tri"); write_wav("land.wav", b)
+
+    # Material-specific footsteps (2 subtle variations each) & landings
+    for idx in (1, 2):
+        sfx_suf = "" if idx == 1 else "_2"
+        # Grass: soft organic blade rustle + muted turf thud
+        b = [0.0] * int(SR * 0.16)
+        add_noise(b, 0.0, 0.12, 0.42, lp=0.42, hp=0.22, decay=5.2)
+        add_noise(b, 0.01, 0.08, 0.35, lp=0.16, decay=6.0)
+        add_tone(b, 0.0, 0.045, 92 + idx * 8, 42, 0.24, "sine")
+        write_wav(f"step_grass{sfx_suf}.wav", b)
+
+        # Road (asphalt): gritty heel-toe crunch + firm rubber boot tap
+        b = [0.0] * int(SR * 0.13)
+        add_noise(b, 0.0, 0.055, 0.48, lp=0.55, hp=0.18, decay=7.0)
+        add_noise(b, 0.025, 0.065, 0.36, lp=0.48, hp=0.24, decay=6.5)
+        add_tone(b, 0.0, 0.04, 155 + idx * 12, 58, 0.42, "tri")
+        write_wav(f"step_road{sfx_suf}.wav", b)
+
+        # Concrete: crisp hard-sole slap + short stone click
+        b = [0.0] * int(SR * 0.12)
+        add_noise(b, 0.0, 0.035, 0.56, lp=0.72, hp=0.28, decay=8.0)
+        add_tone(b, 0.0, 0.035, 220 + idx * 18, 76, 0.48, "tri")
+        add_noise(b, 0.02, 0.05, 0.22, lp=0.45, decay=7.0)
+        write_wav(f"step_concrete{sfx_suf}.wav", b)
+
+        # Wood: hollow resonant plank knock + subtle creak
+        b = [0.0] * int(SR * 0.16)
+        add_tone(b, 0.0, 0.085, 195 + idx * 15, 118, 0.58, "sine")
+        add_tone(b, 0.005, 0.065, 340 + idx * 20, 210, 0.30, "tri")
+        add_noise(b, 0.0, 0.04, 0.36, lp=0.42, hp=0.14, decay=7.5)
+        write_wav(f"step_wood{sfx_suf}.wav", b)
+
+    # Metal catwalk/container step
+    b = [0.0] * int(SR * 0.15)
+    add_tone(b, 0.0, 0.11, 520, 290, 0.42, "sine")
+    add_tone(b, 0.0, 0.07, 980, 640, 0.22, "tri")
+    add_noise(b, 0.0, 0.04, 0.42, lp=0.65, hp=0.25, decay=7.0)
+    write_wav("step_metal.wav", b)
+
+    # Material-specific landings
+    b = [0.0] * int(SR * 0.24); add_noise(b, 0.0, 0.18, 0.58, lp=0.34, hp=0.14, decay=4.5); add_tone(b, 0.0, 0.11, 95, 36, 0.48, "sine"); write_wav("land_grass.wav", b)
+    b = [0.0] * int(SR * 0.22); add_noise(b, 0.0, 0.14, 0.62, lp=0.52, hp=0.16, decay=5.8); add_tone(b, 0.0, 0.10, 140, 46, 0.58, "tri"); write_wav("land_road.wav", b)
+    b = [0.0] * int(SR * 0.20); add_noise(b, 0.0, 0.10, 0.68, lp=0.68, hp=0.22, decay=6.5); add_tone(b, 0.0, 0.09, 185, 58, 0.60, "tri"); write_wav("land_concrete.wav", b)
+    b = [0.0] * int(SR * 0.24); add_tone(b, 0.0, 0.14, 175, 88, 0.68, "sine"); add_tone(b, 0.01, 0.10, 310, 170, 0.36, "tri"); add_noise(b, 0.0, 0.08, 0.45, lp=0.38, decay=6.0); write_wav("land_wood.wav", b)
+    b = [0.0] * int(SR * 0.24); add_tone(b, 0.0, 0.18, 420, 210, 0.52, "sine"); add_noise(b, 0.0, 0.10, 0.52, lp=0.58, hp=0.2, decay=5.5); write_wav("land_metal.wav", b)
+
     b = [0.0] * int(SR * 0.90); add_noise(b, 0.0, 0.78, 1.0, lp=0.10, decay=3.8); add_tone(b, 0.0, 0.38, 105, 24, 0.85, "saw"); write_wav("boom.wav", b)
     b = [0.0] * int(SR * 0.12); add_noise(b, 0.0, 0.08, 0.36, lp=0.35, hp=0.12); add_tone(b, 0.0, 0.06, 2200, 820, 0.22, "sine"); write_wav("impact_metal.wav", b)
     b = [0.0] * int(SR * 0.10); add_noise(b, 0.0, 0.065, 0.32, lp=0.22); write_wav("impact_dirt.wav", b)

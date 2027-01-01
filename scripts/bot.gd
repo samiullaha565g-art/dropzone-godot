@@ -148,4 +148,4 @@ func _physics_process(delta: float) -> void:
 					SFX.play_3d("ump", ox, -10.0, 55.0)
 					ballistics_ref.spawn_bullet(ox, dir, {"vel": 85.0, "grav": 12.0, "drag": 0.15, "dmg": 10.0, "head_mult": 1.3}, "bot")
 					fire_cd = randf_range(0.95, 1.8)
-	rig.update_locomotion(2.25 if moving else 0.0, false, 0)
+	rig.update_locomotion(2.25 if moving else 0.0, false, 0, delta)

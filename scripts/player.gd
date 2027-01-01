@@ -72,6 +72,8 @@ var vault_timer := 0.0
 var strafe_lean := 0.0
 var _turn_dir := 0
 var _turn_cd := 0.0
+var jump_mode := 0
+var current_surface := "grass"
 
 var hp := 100.0
 var boost := 0.0
@@ -123,6 +125,7 @@ func _ready() -> void:
 
 	rig = SoldierRig.new()
 	rig.setup(0, Color(1, 1, 1), true)
+	rig.foot_stepped.connect(_on_foot_stepped)
 	add_child(rig)
 
 	spring_arm = SpringArm3D.new()
@@ -267,6 +270,8 @@ func _do_jump() -> void:
 	if stance != "STAND":
 		stance = "STAND"
 		return
+	var spd_xz := Vector2(velocity.x, velocity.z).length()
+	jump_mode = 2 if (sprinting or spd_xz > 5.3) else (1 if spd_xz > 0.45 else 0)
 	var fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
 	var space := get_world_3d().direct_space_state
 	var q_low := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.55, 0), global_position + Vector3(0, 0.55, 0) + fwd * 1.15)
@@ -280,11 +285,35 @@ func _do_jump() -> void:
 		velocity.y = 6.9
 		velocity += fwd * 4.2
 		vault_timer = 0.42
-		SFX.play("step", -6.0, 0.08)
+		SFX.play_step(_detect_ground_material(), -7.0)
 	else:
 		velocity.y = 7.6
 	coyote = 0.0
 	jump_buf = 0.0
+
+func _detect_ground_material() -> String:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return "grass"
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.35, 0), global_position + Vector3(0, -0.55, 0))
+	q.collision_mask = 1
+	q.exclude = [get_rid()]
+	var hit := space.intersect_ray(q)
+	if hit and hit.has("collider") and hit["collider"] != null:
+		var m := str(hit["collider"].get_meta("mat", "grass"))
+		current_surface = m
+		return m
+	return current_surface
+
+func _on_foot_stepped(_is_left: bool) -> void:
+	if not is_on_floor() or not game_started:
+		return
+	var mat := _detect_ground_material()
+	var vol := -14.0 if stance == "CROUCH" else (-5.5 if sprinting else -9.5)
+	SFX.play_step(mat, vol)
+	if sprinting and ballistics:
+		var dust_col := Color(0.32, 0.34, 0.36) if mat == "road" else (Color(0.56, 0.54, 0.48) if mat == "concrete" else (Color(0.48, 0.36, 0.22) if mat == "wood" else Color(0.44, 0.48, 0.28)))
+		ballistics.spawn_burst(global_position + Vector3(0, 0.05, 0), dust_col, 2)
 
 func _cam_forward(use_fl: bool) -> Vector3:
 	var p := pitch + recoil_pitch + (free_look_pitch if use_fl else 0.0)
@@ -443,10 +472,10 @@ func _physics_process(delta: float) -> void:
 		inp = inp.normalized()
 
 	var w_cur = slots[active_slot]
-	var want_sprint := (Input.is_key_pressed(KEY_SHIFT) or auto_run or (joy_active and joy_vec.y < -0.72)) and inp.y < -0.25 and stance == "STAND" and ads_blend < 0.2 and not fire_held and lean_target == 0.0
+	var want_sprint := (Input.is_key_pressed(KEY_SHIFT) or auto_run or (joy_active and joy_vec.y < -0.72)) and inp.y < -0.25 and stance == "STAND" and ads_blend < 0.2 and lean_target == 0.0
 	sprinting = want_sprint
 
-	var base_max := 1.58 if stance == "PRONE" else (3.65 if stance == "CROUCH" else (7.35 if want_sprint else 5.1))
+	var base_max := 1.58 if stance == "PRONE" else (3.65 if stance == "CROUCH" else ((6.25 if (fire_held or fire_aim_timer > 0.0) else 7.35) if want_sprint else 5.1))
 	var max_spd := base_max * speed_scale * (1.07 if boost > 20.0 else 1.0) * ((0.84 if w_cur and w_cur["id"] == "ump" else 0.70) if ads_blend > 0.2 else 1.0)
 
 	var fwd_xz := Vector3(-sin(yaw), 0.0, -cos(yaw))
@@ -473,7 +502,8 @@ func _physics_process(delta: float) -> void:
 
 	if is_on_floor() and not was_grounded and prev_vy < -4.5:
 		land_dip = maxf(land_dip, minf(1.0, absf(prev_vy) / 14.0))
-		SFX.play("land", -6.0)
+		var lmat := _detect_ground_material()
+		SFX.play_land(lmat, -4.0)
 		if ballistics:
 			ballistics.spawn_burst(global_position + Vector3(0, 0.08, 0), Color(0.60, 0.56, 0.45), 6)
 
@@ -497,14 +527,18 @@ func _physics_process(delta: float) -> void:
 	vault_timer = maxf(0.0, vault_timer - delta)
 
 	# Drive ALS AnimationTree StateMachine + BlendSpace1D!
-	rig.update_locomotion(spd_xz, want_sprint, _turn_dir)
+	rig.is_grounded = is_on_floor()
+	rig.air_vel_y = velocity.y
+	rig.jump_mode = jump_mode
+	rig.walk_phase = walk_phase
+	rig.update_locomotion(spd_xz, want_sprint, _turn_dir, delta)
 	if vault_timer > 0.0: anim_label = "VAULT"
 	elif not is_on_floor(): anim_label = "AIR"
 	elif stance == "PRONE": anim_label = "CRAWL" if spd_xz > 0.2 else "PRONE"
 	elif stance == "CROUCH": anim_label = "CRH-W" if spd_xz > 0.25 else "CROUCH"
 	elif spd_xz < 0.32: anim_label = "TURN" if _turn_dir != 0 else "IDLE"
 	elif spd_xz < 2.8: anim_label = "STROLL"
-	elif spd_xz < 5.7: anim_label = "WALK"
+	elif spd_xz < 5.2: anim_label = "WALK"
 	else: anim_label = "RUN"
 
 	# Timers & smoothing
@@ -527,12 +561,13 @@ func _physics_process(delta: float) -> void:
 	if muzzle_timer <= 0.0 and muzzle_flash:
 		muzzle_flash.visible = false
 
-	if is_on_floor() and spd_xz > 0.5:
+	if is_on_floor() and spd_xz > 0.35:
 		walk_phase += delta * spd_xz * (1.88 if want_sprint else 1.72)
-		step_accum += delta * spd_xz
-		if step_accum > (2.5 if want_sprint else 2.1):
-			step_accum = 0.0
-			SFX.play("step", -14.0, 0.12)
+		if stance == "PRONE":
+			step_accum += delta * spd_xz
+			if step_accum > 1.35:
+				step_accum = 0.0
+				SFX.play_step(_detect_ground_material(), -15.0)
 
 	if boost > 0.0:
 		boost = maxf(0.0, boost - delta * 1.6)
@@ -570,7 +605,7 @@ func _update_visuals_and_camera(w_cur) -> void:
 	if camera == null or not camera.is_inside_tree():
 		return
 	var hide_body := game_started and (camera_mode == "FPP" or ads_blend > 0.65)
-	rig.visible = not hide_body
+	rig.set_fpp_hidden(hide_body)
 	rig.position = Vector3(0, -land_dip * 0.12, 0)
 	rig.rotation = Vector3(-1.42 if stance == "PRONE" else 0.0, body_yaw, 0.0)
 	# Feed all ALS procedural overlay parameters
@@ -579,6 +614,7 @@ func _update_visuals_and_camera(w_cur) -> void:
 	rig.aim_blend = 1.0 if (ads_blend > 0.12 or fire_held or fire_aim_timer > 0.0 or lean_target != 0.0) else 0.0
 	rig.ads_blend = ads_blend
 	rig.reload_prog = clampf(1.0 - reload_timer / maxf(0.01, reload_dur), 0.0, 1.0) if reload_timer > 0.0 else -1.0
+	rig.bolt_prog = clampf(1.0 - bolt_timer / maxf(0.01, bolt_dur), 0.0, 1.0) if bolt_timer > 0.0 else -1.0
 	rig.crouch_blend = lerpf(rig.crouch_blend, 1.0 if stance == "CROUCH" else 0.0, 0.22)
 	rig.prone_blend = lerpf(rig.prone_blend, 1.0 if stance == "PRONE" else 0.0, 0.22)
 	rig.airborne_blend = lerpf(rig.airborne_blend, 0.0 if is_on_floor() else 1.0, 0.24)
@@ -587,8 +623,23 @@ func _update_visuals_and_camera(w_cur) -> void:
 	rig.strafe_lean = strafe_lean
 	rig.crawl_phase = walk_phase * 1.15
 	rig.recoil_kick = gun_kick
+	# Animate TPP Mag/Bolt/Pump meshes on the weapon too!
+	if rig.gun_node and w_cur != null:
+		var t_mg := rig.gun_node.get_node_or_null("Mag") as Node3D
+		if t_mg:
+			var md := 0.0
+			if rig.reload_prog >= 0.0:
+				var rp := rig.reload_prog
+				md = (rp / 0.40) * 0.22 if rp < 0.40 else (maxf(0.0, (0.68 - rp) / 0.28) * 0.22 if rp < 0.68 else 0.0)
+			t_mg.position.y = -0.095 - md
+		var t_bt := rig.gun_node.get_node_or_null("Bolt") as Node3D
+		if t_bt:
+			t_bt.position.z = (sin(rig.bolt_prog * PI) * 0.14) if (rig.bolt_prog >= 0.0 and w_cur["id"] == "k98") else 0.0
+		var t_pm := rig.gun_node.get_node_or_null("Pump") as Node3D
+		if t_pm:
+			t_pm.position.z = -0.24 + ((sin(rig.bolt_prog * PI) * 0.14) if (rig.bolt_prog >= 0.0 and w_cur["id"] == "s1897") else 0.0)
 
-	# Attach weapon mesh natively to RightHand BoneAttachment3D
+	# Attach weapon mesh natively to WeaponPivot
 	var cur_scope: int = int(WeaponData.SCOPES[scope_idx]["id"])
 	var wk := "" if w_cur == null else "%s_%d_%d_%d_%d" % [w_cur["id"], 1 if w_cur["comp"] else 0, 1 if w_cur["ext_mag"] else 0, 1 if w_cur["grip"] else 0, cur_scope]
 	if wk != tpp_gun_key:

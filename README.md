@@ -3,8 +3,18 @@
 Native Android **Vulkan Mobile (ARM64)** battle royale shooter prototype built in **Godot 4.8** with PUBG Mobile-style controls, **realistic scanned human soldiers**, **ALS-style locomotion**, **real HDRI lighting**, and **photoscanned CC0 3D nature & props**.
 
 ## Download Android APK
-- **Latest (v0.3.0):** [DropZone-Godot4-v0.3.apk](https://github.com/samiullaha565g-art/dropzone-godot/raw/main/builds/DropZone-Godot4-v0.3.apk) (`83 MB`, ARM64 Vulkan Mobile, `minSdk 24` / `targetSdk 36`, GPU ETC2/ASTC VRAM textures)
-- Previous: [v0.2.0-godot4](https://github.com/samiullaha565g-art/dropzone-godot/releases/tag/v0.2.0-godot4) · [v0.1.0-godot4](https://github.com/samiullaha565g-art/dropzone-godot/releases/tag/v0.1.0-godot4)
+- **Latest (v0.4.0):** [DropZone-Godot4-v0.4.apk](https://github.com/samiullaha565g-art/dropzone-godot/raw/main/builds/DropZone-Godot4-v0.4.apk) (`ARM64 Vulkan Mobile`, `minSdk 24` / `targetSdk 36`, GPU ETC2/ASTC VRAM textures)
+- Previous: [v0.3.0-godot4](https://github.com/samiullaha565g-art/dropzone-godot/releases/tag/v0.3.0-godot4) · [v0.2.0-godot4](https://github.com/samiullaha565g-art/dropzone-godot/releases/tag/v0.2.0-godot4) · [v0.1.0-godot4](https://github.com/samiullaha565g-art/dropzone-godot/releases/tag/v0.1.0-godot4)
+
+## What's New in v0.4.0
+- **Full Locomotion & Combat Animations (`SoldierRig`):**
+  - Synthesized athletic **Run / Sprint** stride biomechanics (`run_blend`) with knee drive, swing recovery, and pelvis bounce—clearly distinct from Walk/Stroll.
+  - Animated **Crouch Idle & Crouch-Walk** stride cycle (fixes frozen crouch-sliding).
+  - Differentiated **Jump on Walk** vs **Jump on Running** (hurdle/leap) with landing brace.
+  - **Walk & Fire** and **Run & Fire** (hip-fire while jogging/sprinting without freezing leg locomotion).
+  - **Weapon-Specific Poses, Fire Recoil & 3-Stage Reload:** Distinct grip/foregrip holds for `M416`, `AKM`, `UMP45`, `K98k`, and `S1897`, plus 3-stage tactical reload (mag out → mag insert → charging handle rack) and K98k bolt / S1897 pump animations in both TPP & FPP.
+- **Physical Foot-Bone Ground Contact & Material Footsteps:** Footsteps and jump landings trigger directly when `Bip01 L/R Foot` contacts the ground, playing surface-matched SFX (`road`, `grass`, `concrete`, `wood`, `metal`) detected via downward raycast.
+- **Town + Forest Map with Enterable Interiors (`168m × 168m`):** Expanded map with asphalt road network, street lamps, 5 enterable buildings with real CC0 furniture and interior loot (**2-Story Townhouse**, **Police Station**, **General Store**, **Metal Warehouse**, **Forest Ranger Cabin**), plus dense CC0 forest (`fir_sapling`, `shrub_01`, `fern_02`, `tree_stump_01`, `dead_tree_trunk`, `boulder_01`, `grass_medium_01`).
 
 ## What's New in v0.3.0
 - **Lower-Body Walk & Zero Root-Motion Drift:** Stripped horizontal `Pelvis X/Z` root motion from shared mocap clips (keeping natural vertical bob) and masked `stroll`/`walk`/`walk_start`/`walk_stop` clips to lower-body bones only so soldiers stay locked inside `PlayerController` and never drift or loop back.

@@ -165,6 +165,7 @@ func _add_loot(x: float, z: float, ltype: String, data: Dictionary, y: float = 0
 
 func _spawn_loot() -> void:
 	_clear_loot()
+	# Spawn plaza loot
 	_add_loot(-1.5, -0.3, "weapon", {"w_id": "m416"})
 	_add_loot(1.6, -0.5, "weapon", {"w_id": "akm"})
 	_add_loot(0.0, -2.6, "ammo", {"ammo_type": "556", "qty": 90})
@@ -179,14 +180,27 @@ func _spawn_loot() -> void:
 	_add_loot(6.0, 9.2, "drink", {"qty": 2})
 	_add_loot(-5.5, 9.0, "heal", {"qty": 1})
 	_add_loot(0.8, 10.6, "frag", {"qty": 2})
-	_add_loot(-21, -21, "weapon", {"w_id": "m416"})
-	_add_loot(-24, -22, "helmet", {"level": 3})
-	_add_loot(-17, -21, "vest", {"level": 3})
-	_add_loot(16, -18, "weapon", {"w_id": "akm"})
-	_add_loot(17, -15, "weapon", {"w_id": "k98"}, 3.5)
-	_add_loot(21, -16, "scope", {"scope": 6}, 3.5)
-	_add_loot(-20, 8.2, "weapon", {"w_id": "k98"})
-	_add_loot(24, 24, "weapon", {"w_id": "k98"}, 4.2)
+	# Police Station Interior (NW Town)
+	_add_loot(-19.5, -18.5, "weapon", {"w_id": "m416"}, 0.06)
+	_add_loot(-25.0, -21.5, "helmet", {"level": 3}, 0.06)
+	_add_loot(-16.0, -19.5, "vest", {"level": 3}, 0.06)
+	# Townhouse Interior (NE Town, 1st & 2nd floor)
+	_add_loot(15.5, -17.5, "weapon", {"w_id": "akm"}, 0.06)
+	_add_loot(22.5, -21.0, "heal", {"qty": 2}, 0.06)
+	_add_loot(17.0, -16.0, "weapon", {"w_id": "k98"}, 3.5)
+	_add_loot(21.0, -17.0, "scope", {"scope": 6}, 3.5)
+	# General Store Interior (SE Town)
+	_add_loot(16.5, 16.5, "weapon", {"w_id": "ump"}, 0.06)
+	_add_loot(22.5, 20.0, "drink", {"qty": 3}, 0.06)
+	# Metal Warehouse Interior (Far NW)
+	_add_loot(-51.5, -20.5, "weapon", {"w_id": "s1897"}, 0.06)
+	_add_loot(-54.0, -14.5, "vest", {"level": 3}, 0.06)
+	# Forest Ranger Cabin Interior (SE Forest)
+	_add_loot(39.5, 49.0, "weapon", {"w_id": "k98"}, 0.14)
+	_add_loot(41.5, 48.0, "heal", {"qty": 2}, 0.14)
+	# Firing Range & Watchtower
+	_add_loot(-21, 11.2, "weapon", {"w_id": "k98"})
+	_add_loot(28, 30, "weapon", {"w_id": "k98"}, 4.2)
 
 func _spawn_bots() -> void:
 	for b in bots:
@@ -194,7 +208,7 @@ func _spawn_bots() -> void:
 			b.queue_free()
 	bots.clear()
 
-	for d in [Vector3(-27, 0, 20), Vector3(-23, 0, 28), Vector3(-19, 0, 36), Vector3(-28, 0, 42)]:
+	for d in [Vector3(-28, 0, 22), Vector3(-24, 0, 30), Vector3(-20, 0, 38), Vector3(-28, 0, 44)]:
 		var b := BotController.new()
 		b.setup("dummy", d, 0.0, 0.0, 1, 1, Color(0.82, 0.80, 0.75), 3)
 		b.bot_hit.connect(_on_bot_hit)
@@ -203,11 +217,13 @@ func _spawn_bots() -> void:
 
 	var patrols := [
 		[Vector3(-7, 0, -19), 4.0, 3.0, 2, 2, Color(1, 1, 1), 1],
-		[Vector3(-22, 0, -26), 3.0, 2.0, 1, 1, Color(1, 1, 1), 2],
-		[Vector3(18, 0, -21), 4.0, 2.0, 1, 2, Color(1, 1, 1), 3],
+		[Vector3(-22, 0, -20), 3.0, 2.0, 1, 1, Color(1, 1, 1), 2],
+		[Vector3(18, 0, -20), 4.0, 2.0, 1, 2, Color(1, 1, 1), 3],
 		[Vector3(16, 0, -4), 5.0, 2.0, 2, 1, Color(1, 1, 1), 1],
-		[Vector3(10, 0, 18), 4.0, 4.0, 1, 2, Color(1, 1, 1), 2],
-		[Vector3(-4, 0, 19), 5.0, 3.0, 1, 1, Color(1, 1, 1), 3],
+		[Vector3(18, 0, 28), 5.0, 4.0, 1, 2, Color(1, 1, 1), 2],
+		[Vector3(-48, 0, -16), 4.0, 3.0, 2, 2, Color(1, 1, 1), 3],
+		[Vector3(36, 0, 40), 5.0, 4.0, 1, 1, Color(1, 1, 1), 1],
+		[Vector3(-10, 0, 48), 6.0, 4.0, 1, 2, Color(1, 1, 1), 2],
 	]
 	for p in patrols:
 		var b := BotController.new()
