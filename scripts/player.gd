@@ -99,20 +99,24 @@ var _mouse_drag := false
 
 func _ready() -> void:
 	set_meta("is_player", true)
+	collision_layer = 4
+	collision_mask = 1 | 8
 	body_col = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.38
+	cap.radius = 0.36
 	cap.height = 1.78
 	body_col.shape = cap
 	body_col.position.y = 0.89
 	add_child(body_col)
 
-	# Player hit Area3D for enemy bot shots
+	# Player hit Area3D on layer 4 (targeted strictly by enemy bot bullets!)
 	hitbox_area = Area3D.new()
+	hitbox_area.collision_layer = 4
+	hitbox_area.collision_mask = 0
 	hitbox_area.set_meta("is_player", true)
 	var hcs := CollisionShape3D.new()
 	var hcap := CapsuleShape3D.new()
-	hcap.radius = 0.40; hcap.height = 1.76
+	hcap.radius = 0.38; hcap.height = 1.76
 	hcs.shape = hcap; hcs.position.y = 0.88
 	hitbox_area.add_child(hcs)
 	add_child(hitbox_area)
@@ -266,8 +270,10 @@ func _do_jump() -> void:
 	var fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
 	var space := get_world_3d().direct_space_state
 	var q_low := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.55, 0), global_position + Vector3(0, 0.55, 0) + fwd * 1.15)
+	q_low.collision_mask = 1
 	q_low.exclude = [get_rid()]
 	var q_high := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 1.55, 0), global_position + Vector3(0, 1.55, 0) + fwd * 1.25)
+	q_high.collision_mask = 1
 	q_high.exclude = [get_rid()]
 	if space.intersect_ray(q_low) and not space.intersect_ray(q_high):
 		# ALS-style low-cover Vault / Mantle!
@@ -294,7 +300,9 @@ func current_range() -> int:
 	if camera == null: return 0
 	var fwd := _cam_forward(false)
 	var q := PhysicsRayQueryParameters3D.create(camera.global_position, camera.global_position + fwd * 140.0)
-	q.exclude = [get_rid()]
+	q.collision_mask = 1 | 2
+	q.collide_with_areas = true
+	q.collide_with_bodies = true
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if hit:
 		return int(round(camera.global_position.distance_to(hit["position"])))
@@ -348,24 +356,33 @@ func _fire_weapon() -> void:
 	spread_cur = minf(0.075, spread_cur + 0.011)
 
 	var fwd := _cam_forward(false)
-	var ox := eye - Vector3(0, 0.08, 0)
+	var is_fpp_aim := camera_mode == "FPP" or ads_blend > 0.65
+	var muzzle_pos := (eye + fwd * 0.72 + right * 0.10 - Vector3(0, 0.08, 0)) if is_fpp_aim else rig.get_muzzle_world_pos()
 	var cp := camera.global_position
-	var q := PhysicsRayQueryParameters3D.create(cp, cp + fwd * 130.0)
-	q.exclude = [get_rid()]
+	var q := PhysicsRayQueryParameters3D.create(cp, cp + fwd * 140.0)
+	q.collision_mask = 1 | 2 # World + Bots ONLY (physically impossible to hit self!)
 	q.collide_with_areas = true
+	q.collide_with_bodies = true
 	var aim_hit := get_world_3d().direct_space_state.intersect_ray(q)
-	var aim_pt: Vector3 = aim_hit["position"] if aim_hit else (cp + fwd * 130.0)
-	var bdir := (aim_pt - ox).normalized()
+	var aim_pt: Vector3 = aim_hit["position"] if aim_hit else (cp + fwd * 140.0)
+	var bdir := (aim_pt - muzzle_pos).normalized()
+	# Slight 50m ballistic zeroing lift so scopes shoot dead-true at mid-range and drop realistically beyond 50m
+	var zero_dist := minf(50.0, muzzle_pos.distance_to(aim_pt))
+	if zero_dist > 10.0 and ballistics.drop_scale > 0.01:
+		var t_zero := zero_dist / float(def["vel"])
+		var drop_comp := 0.5 * float(def["grav"]) * ballistics.drop_scale * t_zero * t_zero
+		var zero_pt := aim_pt + Vector3(0, drop_comp, 0)
+		bdir = (zero_pt - muzzle_pos).normalized()
 
-	if muzzle_flash and muzzle_flash.is_inside_tree():
-		muzzle_flash.global_position = ox + bdir * 0.85
-		muzzle_flash.scale = Vector3.ONE * randf_range(0.75, 1.25)
-		muzzle_flash.visible = true
+	var fx_scale := 1.45 if (w["id"] == "k98" or w["id"] == "s1897") else (1.15 if w["id"] == "akm" else 0.95)
+	ballistics.spawn_muzzle_vfx(muzzle_pos, bdir, fx_scale)
+	if muzzle_flash:
+		muzzle_flash.visible = false
 
 	var sp := (lerpf(float(def["spread_hip"]), float(def["spread_ads"]), ads_blend) + spread_cur * (1.0 - ads_blend * 0.72)) * (0.55 if stance == "PRONE" else (0.78 if stance == "CROUCH" else 1.0))
 	for p in range(int(def["pellets"])):
 		var d := (bdir + Vector3(randf_range(-sp, sp), randf_range(-sp, sp), randf_range(-sp, sp))).normalized()
-		ballistics.spawn_bullet(ox + d * 0.55, d, def, "player")
+		ballistics.spawn_bullet(muzzle_pos, d, def, "player")
 	emit_signal("hud_dirty")
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -577,7 +594,7 @@ func _update_visuals_and_camera(w_cur) -> void:
 	if wk != tpp_gun_key:
 		tpp_gun_key = wk
 		var g: Node3D = GunBuilder.build(w_cur["id"], {"comp": w_cur["comp"], "ext_mag": w_cur["ext_mag"], "grip": w_cur["grip"], "scope_id": cur_scope}) if w_cur != null else null
-		rig.attach_weapon(g)
+		rig.attach_weapon(g, w_cur["id"] if w_cur != null else "")
 
 	# Camera transform (SpringArm3D-assisted TPP wall avoidance + FPP/ADS)
 	var eye := _eye_pos()
@@ -602,6 +619,7 @@ func _update_visuals_and_camera(w_cur) -> void:
 		var desired_pos := anchor - fwd * arm_len
 		# Wall-avoidance raycast
 		var q := PhysicsRayQueryParameters3D.create(anchor, desired_pos)
+		q.collision_mask = 1
 		q.exclude = [get_rid()]
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
 		var cam_pos := desired_pos

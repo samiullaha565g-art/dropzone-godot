@@ -48,24 +48,24 @@ func _setup_environment() -> void:
 	set_hdri_sky("day")
 	_env.background_mode = Environment.BG_SKY
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_env.tonemap_exposure = 1.04
+	_env.tonemap_exposure = 0.78
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	_env.ambient_light_energy = 0.85
+	_env.ambient_light_energy = 0.52
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	_env.fog_enabled = true
-	_env.fog_light_color = Color(0.76, 0.83, 0.90)
-	_env.fog_density = 0.0038
+	_env.fog_light_color = Color(0.68, 0.76, 0.84)
+	_env.fog_density = 0.0028
 	_env.glow_enabled = true
-	_env.glow_intensity = 0.22
+	_env.glow_intensity = 0.18
 
 	var we := WorldEnvironment.new()
 	we.environment = _env
 	add_child(we)
 
 	sun = DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.95, 0.86)
-	sun.light_energy = 1.65
-	sun.rotation_degrees = Vector3(-44, 38, 0)
+	sun.light_color = Color(1.0, 0.94, 0.84)
+	sun.light_energy = 1.32
+	sun.rotation_degrees = Vector3(-46, 36, 0)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 115.0
 	add_child(sun)

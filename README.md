@@ -3,8 +3,15 @@
 Native Android **Vulkan Mobile (ARM64)** battle royale shooter prototype built in **Godot 4.8** with PUBG Mobile-style controls, **realistic scanned human soldiers**, **ALS-style locomotion**, **real HDRI lighting**, and **photoscanned CC0 3D nature & props**.
 
 ## Download Android APK
-- **Latest (v0.2.0):** [DropZone-Godot4-v0.2.apk](https://github.com/samiullaha565g-art/dropzone-godot/raw/main/builds/DropZone-Godot4-v0.2.apk) (`83 MB`, ARM64 Vulkan Mobile, `minSdk 24` / `targetSdk 36`, GPU ETC2/ASTC VRAM textures)
-- Previous (v0.1.0): [v0.1.0-godot4 release](https://github.com/samiullaha565g-art/dropzone-godot/releases/tag/v0.1.0-godot4)
+- **Latest (v0.3.0):** [DropZone-Godot4-v0.3.apk](https://github.com/samiullaha565g-art/dropzone-godot/raw/main/builds/DropZone-Godot4-v0.3.apk) (`83 MB`, ARM64 Vulkan Mobile, `minSdk 24` / `targetSdk 36`, GPU ETC2/ASTC VRAM textures)
+- Previous: [v0.2.0-godot4](https://github.com/samiullaha565g-art/dropzone-godot/releases/tag/v0.2.0-godot4) · [v0.1.0-godot4](https://github.com/samiullaha565g-art/dropzone-godot/releases/tag/v0.1.0-godot4)
+
+## What's New in v0.3.0
+- **Lower-Body Walk & Zero Root-Motion Drift:** Stripped horizontal `Pelvis X/Z` root motion from shared mocap clips (keeping natural vertical bob) and masked `stroll`/`walk`/`walk_start`/`walk_stop` clips to lower-body bones only so soldiers stay locked inside `PlayerController` and never drift or loop back.
+- **2-Bone Analytical Rifle IK & Level Gun Mount:** Moved weapon mount to world-aligned `SoldierRig.weapon_pivot` pointing strictly along `-Z`, driven by a native Godot 4 `SkeletonModifier3D` subclass (`_ALSModifier`) with exact FK pose evaluation and 2-bone arm IK for `Bip01` `+X` rest axes (`R_HAND` `0.00 cm` error, `L_HAND` `2.53 cm` error).
+- **Muzzle Fire, Gun Smoke & Impact VFX:** Added textured additive `muzzle_flash.png` billboards with `42 ms` muzzle `OmniLight3D`, billowing rising `smoke_puff.png` barrel smoke, impact dust plumes, `spark.png` bursts, and explosion fireballs.
+- **Collision Layers, Sightline & Bullet Drop Fixes:** Separated collision layers (`1` world, `2` bot hitboxes, `4` player body/hitbox, `8` bot solid capsules). Fixed self-hit sightline bug, added `50m` ballistic zeroing from the true muzzle in TPP (eye in FPP/ADS), and locked camera wall-avoidance and vault raycasts to world geometry (layer `1`).
+- **Daylight Exposure & HUD Contrast:** Tuned HDRI exposure (`0.78`), ambient (`0.52`), sun (`1.32`), and fog (`0.0028`) for richer lighting, and darkened the active weapon slot for readability in bright daylight.
 
 ## What's New in v0.2.0
 - **Realistic Human Soldiers:** Replaced sci-fi mannequin with 4 scanned human tactical avatars (`Military_Male_01..04.glb` from Microsoft Rocketbox, **MIT license**) and 25 shared human motion-capture clips (`anims_male.glb`), all retargeted to Godot 4.8 `Skeleton3D` with `BoneAttachment3D` weapon mounting.

@@ -344,7 +344,7 @@ func sync_weapon_hud() -> void:
 			if w["ext_mag"]: tags.append("E")
 			var ts := ("  [" + "·".join(tags) + "]") if tags.size() > 0 else ""
 			bt.text = "%s  %d/%d  %s%s" % [d["name"], int(w["ammo"]), int(player.ammo.get(d["ammo_type"], 0)), d["modes"][int(w["mode_idx"])], ts]
-		_style_btn(bt, Color(1, 1, 1, 0.16) if act else GLASS, GOLD if act else Color(1, 1, 1, 0.24), Color.WHITE)
+		_style_btn(bt, Color(0.08, 0.10, 0.12, 0.86) if act else GLASS, GOLD if act else Color(1, 1, 1, 0.24), Color.WHITE)
 	_heal_btn.text = "+ %d" % player.heals
 	_drink_btn.text = "⚡ %d" % player.drinks
 	_frag_btn.text = "● %d" % player.frags
@@ -614,7 +614,7 @@ class _HUDCanvas extends Control:
 		var mc := Vector2(m_cx, m_cz)
 		draw_colored_polygon(PackedVector2Array([mc, mc + fwd2 * 22 - side2 * 12, mc + fwd2 * 22 + side2 * 12]), Color(1, 1, 1, 0.22))
 		draw_colored_polygon(PackedVector2Array([mc + fwd2 * 6, mc - fwd2 * 4 - side2 * 4.5, mc - fwd2 * 4 + side2 * 4.5]), Color.WHITE)
-		draw_string(font, Vector2(mm.position.x + 6, mm.end.y - 6), "GODOT 4 · v0.2", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.85))
+		draw_string(font, Vector2(mm.position.x + 6, mm.end.y - 6), "GODOT 4 · v0.3", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.85))
 
 		# HP + Boost + Armor badges above bottom weapon bar
 		var bar_w := 360.0

@@ -21,6 +21,7 @@ var tint := Color(0.65, 0.31, 0.27)
 var rig: SoldierRig
 var body_area: Area3D
 var head_area: Area3D
+var solid_body: StaticBody3D
 
 var player_ref: Node3D = null
 var ballistics_ref: Ballistics = null
@@ -42,27 +43,42 @@ func setup(p_kind: String, pos: Vector3, rx: float, rz: float, p_helmet: int, p_
 	rig.setup(avatar_idx, tint, false)
 	add_child(rig)
 	if kind == "bot":
-		rig.attach_weapon(GunBuilder.build("akm"))
+		rig.attach_weapon(GunBuilder.build("akm"), "akm")
 
-	# Body hitbox Area3D
+	# Solid body collider on layer 8 so player physically collides with bots (bullets ignore layer 8!)
+	solid_body = StaticBody3D.new()
+	solid_body.collision_layer = 8
+	solid_body.collision_mask = 0
+	var scs := CollisionShape3D.new()
+	var scap := CapsuleShape3D.new()
+	scap.radius = 0.34; scap.height = 1.72
+	scs.shape = scap; scs.position = Vector3(0, 0.86, 0)
+	solid_body.add_child(scs)
+	add_child(solid_body)
+
+	# Body hitbox Area3D on layer 2 (targeted strictly by player bullets)
 	body_area = Area3D.new()
+	body_area.collision_layer = 2
+	body_area.collision_mask = 0
 	body_area.set_meta("bot", self)
 	body_area.set_meta("is_head", false)
 	var bcs := CollisionShape3D.new()
 	var bbs := BoxShape3D.new()
-	bbs.size = Vector3(0.68, 1.38, 0.68)
+	bbs.size = Vector3(0.62, 1.38, 0.62)
 	bcs.shape = bbs
 	bcs.position = Vector3(0, 0.72, 0)
 	body_area.add_child(bcs)
 	add_child(body_area)
 
-	# Head hitbox Area3D
+	# Head hitbox Area3D on layer 2
 	head_area = Area3D.new()
+	head_area.collision_layer = 2
+	head_area.collision_mask = 0
 	head_area.set_meta("bot", self)
 	head_area.set_meta("is_head", true)
 	var hcs := CollisionShape3D.new()
 	var hbs := BoxShape3D.new()
-	hbs.size = Vector3(0.46, 0.42, 0.46)
+	hbs.size = Vector3(0.42, 0.42, 0.42)
 	hcs.shape = hbs
 	hcs.position = Vector3(0, 1.62, 0)
 	head_area.add_child(hcs)
@@ -82,6 +98,7 @@ func take_damage(dmg: int, is_head: bool, hit_pos: Vector3) -> void:
 		respawn_timer = 3.2 if kind == "dummy" else 6.2
 		body_area.monitoring = false; body_area.monitorable = false
 		head_area.monitoring = false; head_area.monitorable = false
+		if solid_body: solid_body.collision_layer = 0
 	emit_signal("bot_hit", self, dmg, is_head, killed, hit_pos)
 
 func _physics_process(delta: float) -> void:
@@ -100,6 +117,7 @@ func _physics_process(delta: float) -> void:
 			rig.position.y = 0.0
 			body_area.monitoring = true; body_area.monitorable = true
 			head_area.monitoring = true; head_area.monitorable = true
+			if solid_body: solid_body.collision_layer = 8
 		return
 
 	var moving := false

@@ -5,19 +5,20 @@ var anim_player: AnimationPlayer = null
 var anim_tree: AnimationTree = null
 var state_machine: AnimationNodeStateMachinePlayback = null
 var skeleton: Skeleton3D = null
-var hand_attach: BoneAttachment3D = null
 var model_root: Node3D = null
+var weapon_pivot: Node3D = null
+var gun_node: Node3D = null
+var _modifier: _ALSModifier = null
 var current_state := ""
 var fallback_mode := false
 
-# Cached bone indices for ALS-style procedural overlays
+# Cached bone indices
 var b_pelvis := -1
 var b_spine := -1
 var b_spine1 := -1
 var b_spine2 := -1
 var b_neck := -1
 var b_head := -1
-var b_l_clav := -1; var b_r_clav := -1
 var b_l_uarm := -1; var b_r_uarm := -1
 var b_l_farm := -1; var b_r_farm := -1
 var b_l_hand := -1; var b_r_hand := -1
@@ -25,22 +26,28 @@ var b_l_thigh := -1; var b_r_thigh := -1
 var b_l_calf := -1; var b_r_calf := -1
 var b_l_foot := -1; var b_r_foot := -1
 
-# Overlay state updated by PlayerController / BotController each frame
+# Overlay state updated every physics tick
 var lean_amt := 0.0
 var aim_pitch := 0.0
-var aim_blend := 0.0        # 0 = relaxed/carry, 1 = hip/ADS aim
+var aim_blend := 0.0
 var ads_blend := 0.0
-var reload_prog := -1.0     # -1 = not reloading, 0..1 = reload cycle
+var reload_prog := -1.0
 var crouch_blend := 0.0
 var prone_blend := 0.0
 var airborne_blend := 0.0
 var sprint_blend := 0.0
-var vault_blend := 0.0      # 0..1 vault/mantle arm-reach arc
-var strafe_lean := 0.0      # lateral velocity banking
+var vault_blend := 0.0
+var strafe_lean := 0.0
 var crawl_phase := 0.0
 var walk_phase := 0.0
 var recoil_kick := 0.0
 var has_weapon := false
+
+# Computed weapon grip & foregrip targets in SoldierRig-local space
+var grip_r_local := Vector3(0.18, 1.24, -0.26)
+var grip_l_local := Vector3(0.16, 1.26, -0.54)
+var muzzle_local := Vector3(0.18, 1.31, -0.96)
+var current_gun_id := ""
 
 static var _avatar_cache: Dictionary = {}
 static var _shared_lib: AnimationLibrary = null
@@ -54,7 +61,15 @@ const AVATAR_PATHS := [
 ]
 const SHARED_ANIMS_PATH := "res://assets/models/humans/anims_male.glb"
 const LOOPING_CLIPS := ["idle", "idle_breathe", "idle_look_around", "walk", "stroll"]
-const WANTED_CLIPS := ["idle", "idle_breathe", "idle_look_around", "walk", "stroll", "walk_start", "walk_stop", "turn_left_90", "turn_right_90", "drink"]
+const WANTED_CLIPS := ["idle", "idle_breathe", "idle_look_around", "walk", "stroll", "walk_start", "walk_stop", "turn_left_90", "turn_right_90"]
+
+# Lower-body bone filter: locomotion clips ONLY drive Pelvis/legs, NEVER overwrite rifle arms!
+static func _is_lower_body_bone(bn: String) -> bool:
+	return bn in [
+		"Bip01 Pelvis",
+		"Bip01 L Thigh", "Bip01 L Calf", "Bip01 L Foot", "Bip01 L Toe0",
+		"Bip01 R Thigh", "Bip01 R Calf", "Bip01 R Foot", "Bip01 R Toe0"
+	]
 
 static func _get_avatar(idx: int) -> PackedScene:
 	var path: String = AVATAR_PATHS[idx % AVATAR_PATHS.size()]
@@ -87,6 +102,7 @@ static func _get_shared_lib(target_sk: Skeleton3D, sk_path: String) -> Animation
 		var na := Animation.new()
 		na.length = src.length
 		na.loop_mode = Animation.LOOP_LINEAR if cname in LOOPING_CLIPS else Animation.LOOP_NONE
+		var is_move: bool = cname in ["stroll", "walk", "walk_start", "walk_stop"]
 		for ti in range(src.get_track_count()):
 			var ttype := src.track_get_type(ti)
 			if ttype != Animation.TYPE_POSITION_3D and ttype != Animation.TYPE_ROTATION_3D:
@@ -96,18 +112,26 @@ static func _get_shared_lib(target_sk: Skeleton3D, sk_path: String) -> Animation
 			var bone_name := parts[parts.size() - 1]
 			if ":" in bone_name:
 				bone_name = bone_name.split(":")[-1]
-			var bi := target_sk.find_bone(bone_name)
-			if bi < 0:
+			if target_sk.find_bone(bone_name) < 0:
 				continue
-			# Only copy root Pelvis translation so limbs never stretch across proportions
+			# Only copy Pelvis position (and strip horizontal root motion X/Z so model stays INSIDE capsule!)
 			if ttype == Animation.TYPE_POSITION_3D and bone_name != "Bip01 Pelvis":
+				continue
+			# Walk/stroll/start/stop ONLY drive lower body so arms NEVER flail out of rifle hold!
+			if is_move and not _is_lower_body_bone(bone_name):
 				continue
 			var nti := na.add_track(ttype)
 			na.track_set_path(nti, NodePath("%s:%s" % [sk_path, bone_name]))
 			na.track_set_interpolation_type(nti, Animation.INTERPOLATION_LINEAR)
 			var kcount := src.track_get_key_count(ti)
 			for ki in range(kcount):
-				na.track_insert_key(nti, src.track_get_key_time(ti, ki), src.track_get_key_value(ti, ki))
+				var t := src.track_get_key_time(ti, ki)
+				var val = src.track_get_key_value(ti, ki)
+				if ttype == Animation.TYPE_POSITION_3D and bone_name == "Bip01 Pelvis":
+					var v: Vector3 = val
+					# Lock X=0, Z=0 (kills root-motion drift/loop teleport!) — keep Y vertical bob only!
+					val = Vector3(0.0, v.y, 0.0)
+				na.track_insert_key(nti, t, val)
 		if na.get_track_count() > 0:
 			lib.add_animation(cname, na)
 	ainst.free()
@@ -115,13 +139,18 @@ static func _get_shared_lib(target_sk: Skeleton3D, sk_path: String) -> Animation
 	return _shared_lib
 
 func setup(avatar_idx: int = 0, tint: Color = Color(1, 1, 1), is_player: bool = false) -> void:
+	# Always build weapon_pivot first in SoldierRig local space (forward = -Z, right = +X, up = +Y)
+	weapon_pivot = Node3D.new()
+	weapon_pivot.name = "WeaponPivot"
+	add_child(weapon_pivot)
+
 	var scn := _get_avatar(avatar_idx)
 	if scn == null:
 		_build_fallback(tint)
 		return
 
 	model_root = scn.instantiate()
-	# Microsoft Rocketbox avatars face +Z; rotate PI so forward matches Godot -Z
+	# Rocketbox faces +Z -> rotate PI so character faces Godot -Z
 	model_root.rotation.y = PI
 	add_child(model_root)
 
@@ -130,7 +159,7 @@ func setup(avatar_idx: int = 0, tint: Color = Color(1, 1, 1), is_player: bool = 
 		_build_fallback(tint)
 		return
 
-	# Ensure crisp shadows + PBR roughness tuning on human skin & gear
+	# Crisp shadows + optional tint
 	var meshes: Array[Node] = []
 	_collect_meshes(model_root, meshes)
 	for n in meshes:
@@ -142,18 +171,12 @@ func setup(avatar_idx: int = 0, tint: Color = Color(1, 1, 1), is_player: bool = 
 					var base := mi.get_active_material(s)
 					if base is StandardMaterial3D:
 						var dup := (base as StandardMaterial3D).duplicate() as StandardMaterial3D
-						dup.albedo_color = dup.albedo_color.lerp(tint, 0.35)
+						dup.albedo_color = dup.albedo_color.lerp(tint, 0.30)
 						mi.set_surface_override_material(s, dup)
 
 	_cache_bones()
 
-	# Attach weapon natively to Right Hand bone
-	if b_r_hand >= 0:
-		hand_attach = BoneAttachment3D.new()
-		hand_attach.bone_name = skeleton.get_bone_name(b_r_hand)
-		skeleton.add_child(hand_attach)
-
-	# Build AnimationPlayer + retargeted Rocketbox human mocap library
+	# Build AnimationPlayer with root-motion-stripped & lower-body-filtered library
 	anim_player = AnimationPlayer.new()
 	anim_player.name = "AnimPlayer"
 	model_root.add_child(anim_player)
@@ -162,12 +185,12 @@ func setup(avatar_idx: int = 0, tint: Color = Color(1, 1, 1), is_player: bool = 
 	if lib != null:
 		anim_player.add_animation_library("", lib)
 
-	# Build ALS-style Godot 4 AnimationTree StateMachine + BlendSpace1D
 	_build_als_animation_tree()
 
-	# Connect bone-pose modification signal so procedural overlays stack cleanly over mocap!
-	if skeleton.has_signal("skeleton_updated"):
-		skeleton.skeleton_updated.connect(_apply_als_procedural_layer)
+	# Native Godot 4.3+ SkeletonModifier3D runs cleanly AFTER AnimationTree pose & BEFORE skinning!
+	_modifier = _ALSModifier.new()
+	_modifier.rig = self
+	skeleton.add_child(_modifier)
 
 func _cache_bones() -> void:
 	b_pelvis = skeleton.find_bone("Bip01 Pelvis")
@@ -176,8 +199,6 @@ func _cache_bones() -> void:
 	b_spine2 = skeleton.find_bone("Bip01 Spine2")
 	b_neck = skeleton.find_bone("Bip01 Neck")
 	b_head = skeleton.find_bone("Bip01 Head")
-	b_l_clav = skeleton.find_bone("Bip01 L Clavicle")
-	b_r_clav = skeleton.find_bone("Bip01 R Clavicle")
 	b_l_uarm = skeleton.find_bone("Bip01 L UpperArm")
 	b_r_uarm = skeleton.find_bone("Bip01 R UpperArm")
 	b_l_farm = skeleton.find_bone("Bip01 L Forearm")
@@ -196,12 +217,10 @@ func _build_als_animation_tree() -> void:
 		return
 	var sm := AnimationNodeStateMachine.new()
 
-	# Idle node (blended breathing idle)
 	var idle_node := AnimationNodeAnimation.new()
 	idle_node.animation = "idle_breathe" if anim_player.has_animation("idle_breathe") else "idle"
 	sm.add_node("Idle", idle_node)
 
-	# Locomotion BlendSpace1D (stroll -> walk -> brisk jog/sprint speed scale)
 	var bs := AnimationNodeBlendSpace1D.new()
 	bs.min_space = 0.0
 	bs.max_space = 7.5
@@ -215,17 +234,6 @@ func _build_als_animation_tree() -> void:
 	bs.add_blend_point(n_walk.duplicate(), 7.5, -1, &"run")
 	sm.add_node("Move", bs)
 
-	# Start/Stop & Turn-in-place transition states (ALS signature!)
-	if anim_player.has_animation("walk_start"):
-		var ws := AnimationNodeAnimation.new(); ws.animation = "walk_start"
-		sm.add_node("StartMove", ws)
-		var t_ms := AnimationNodeStateMachineTransition.new(); t_ms.xfade_time = 0.14; t_ms.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_AT_END
-		sm.add_transition("StartMove", "Move", t_ms)
-	if anim_player.has_animation("walk_stop"):
-		var wst := AnimationNodeAnimation.new(); wst.animation = "walk_stop"
-		sm.add_node("StopMove", wst)
-		var t_si := AnimationNodeStateMachineTransition.new(); t_si.xfade_time = 0.16; t_si.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_AT_END
-		sm.add_transition("StopMove", "Idle", t_si)
 	if anim_player.has_animation("turn_left_90"):
 		var tl := AnimationNodeAnimation.new(); tl.animation = "turn_left_90"
 		sm.add_node("TurnLeft", tl)
@@ -237,15 +245,13 @@ func _build_als_animation_tree() -> void:
 		var t_tr := AnimationNodeStateMachineTransition.new(); t_tr.xfade_time = 0.14; t_tr.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_AT_END
 		sm.add_transition("TurnRight", "Idle", t_tr)
 
-	# Crossfade transitions
 	var t_start := AnimationNodeStateMachineTransition.new(); t_start.xfade_time = 0.0
 	sm.add_transition("Start", "Idle", t_start)
-	var t_im := AnimationNodeStateMachineTransition.new(); t_im.xfade_time = 0.18
+	var t_im := AnimationNodeStateMachineTransition.new(); t_im.xfade_time = 0.16
 	sm.add_transition("Idle", "Move", t_im)
-	var t_mi := AnimationNodeStateMachineTransition.new(); t_mi.xfade_time = 0.18
+	var t_mi := AnimationNodeStateMachineTransition.new(); t_mi.xfade_time = 0.16
 	sm.add_transition("Move", "Idle", t_mi)
 
-	# Wrap StateMachine + TimeScale so sprint/crouch play back speed-matched with zero foot sliding
 	var root_bt := AnimationNodeBlendTree.new()
 	root_bt.add_node("SM", sm)
 	var ts := AnimationNodeTimeScale.new()
@@ -256,24 +262,24 @@ func _build_als_animation_tree() -> void:
 	anim_tree = AnimationTree.new()
 	anim_tree.name = "ALSAnimTree"
 	anim_tree.tree_root = root_bt
-	anim_tree.anim_player = anim_tree.get_path_to(anim_player) if false else NodePath("../AnimPlayer")
 	model_root.add_child(anim_tree)
 	anim_tree.anim_player = anim_tree.get_path_to(anim_player)
 	anim_tree.active = true
 	state_machine = anim_tree.get("parameters/SM/playback") as AnimationNodeStateMachinePlayback
 	if state_machine:
 		state_machine.travel("Idle")
-	anim_tree.advance(randf_range(0.02, 0.3))
+	anim_tree.advance(randf_range(0.02, 0.25))
 	current_state = "Idle"
 
 func update_locomotion(spd_xz: float, want_sprint: bool, turn_dir: int = 0) -> void:
+	_update_weapon_pivot()
 	if anim_tree == null or state_machine == null:
 		return
 	var next_state := "Idle"
 	if spd_xz > 0.32:
 		next_state = "Move"
 		anim_tree.set("parameters/SM/Move/blend_position", clampf(spd_xz, 0.0, 7.5))
-		var tscale := clampf(spd_xz / (4.8 if want_sprint else 3.4), 0.72, 1.85)
+		var tscale := clampf(spd_xz / (4.4 if want_sprint else 3.2), 0.72, 1.80)
 		anim_tree.set("parameters/Speed/scale", tscale)
 	else:
 		anim_tree.set("parameters/Speed/scale", 1.0)
@@ -285,79 +291,169 @@ func update_locomotion(spd_xz: float, want_sprint: bool, turn_dir: int = 0) -> v
 		current_state = next_state
 		state_machine.travel(next_state)
 
-func _add_bone_rot(bi: int, euler: Vector3, weight: float = 1.0) -> void:
-	if bi < 0 or weight <= 0.005:
+func _update_weapon_pivot() -> void:
+	if weapon_pivot == null:
 		return
-	var cur := skeleton.get_bone_pose_rotation(bi)
-	var delta_q := Quaternion.from_euler(euler * weight)
-	skeleton.set_bone_pose_rotation(bi, cur * delta_q)
+	# Compute crisp world-aligned weapon pocket in SoldierRig local space (forward = -Z, right = +X, up = +Y)
+	var crouch_drop := crouch_blend * 0.32 + prone_blend * 0.85
+	var base_pos := Vector3(0.16 + lean_amt * 0.14, 1.30 - crouch_drop, -0.18)
+	var sprint_off := Vector3(-0.07, -0.10, 0.04) * sprint_blend
+	var ads_off := Vector3(-0.05, 0.11, 0.02) * ads_blend
+	var rel_off := Vector3(0.0, 0.0, 0.0)
+	var rel_tilt := 0.0
+	if reload_prog >= 0.0:
+		var rp := sin(clampf(reload_prog, 0.0, 1.0) * PI)
+		rel_off = Vector3(-0.04 * rp, -0.07 * rp, 0.04 * rp)
+		rel_tilt = rp * 0.42
 
-func _apply_als_procedural_layer() -> void:
+	var recoil_z := recoil_kick * 0.06
+	var sway_y := sin(walk_phase * 2.0) * 0.012 * (1.0 - ads_blend)
+	weapon_pivot.position = base_pos + sprint_off + ads_off + rel_off + Vector3(0, sway_y, recoil_z)
+
+	# Forward barrel points strictly down -Z, pitches with camera aim, rolls with lean/peek
+	var pitch_x := clampf(aim_pitch, -0.9, 0.9) * (1.0 - sprint_blend * 0.8) - sprint_blend * 0.28 + recoil_kick * 0.09
+	var yaw_y := sprint_blend * 0.58 - rel_tilt * 0.35
+	var roll_z := -lean_amt * 0.18 + rel_tilt * 0.55
+	weapon_pivot.rotation = Vector3(pitch_x, yaw_y, roll_z)
+
+	# Cache exact world-space->rig-local grip & foregrip points for 2-bone arm IK!
+	var xf := weapon_pivot.transform
+	grip_r_local = xf * Vector3(0.0, -0.075, 0.09)
+	grip_l_local = xf * Vector3(-0.015, -0.035, -0.22 - (0.04 if reload_prog >= 0.0 else 0.0))
+	if reload_prog >= 0.0:
+		var drop := sin(clampf(reload_prog, 0.0, 1.0) * PI) * 0.20
+		grip_l_local.y -= drop
+	var bl := 0.78
+	if current_gun_id != "" and WeaponData.WEAPONS.has(current_gun_id):
+		bl = float(WeaponData.WEAPONS[current_gun_id]["length"])
+	muzzle_local = xf * Vector3(0.0, 0.015, -(bl * 0.68))
+
+func get_muzzle_world_pos() -> Vector3:
+	return global_transform * muzzle_local
+
+func attach_weapon(gun: Node3D, w_id: String = "m416") -> void:
+	has_weapon = (gun != null)
+	current_gun_id = w_id if gun != null else ""
+	for c in weapon_pivot.get_children():
+		c.queue_free()
+	gun_node = gun
+	if gun_node:
+		gun_node.position = Vector3.ZERO
+		gun_node.rotation = Vector3.ZERO
+		weapon_pivot.add_child(gun_node)
+	_update_weapon_pivot()
+
+# Analytical 2-bone IK + Spine/Leg ALS modifiers in Skeleton3D space (where avatar faces +Z, bone axis = +X!)
+static func _basis_along_x(dir_x: Vector3, hint_up: Vector3) -> Basis:
+	var x := dir_x.normalized()
+	var z := x.cross(hint_up)
+	if z.length_squared() < 1e-5:
+		z = x.cross(Vector3.FORWARD)
+	z = z.normalized()
+	var y := z.cross(x).normalized()
+	return Basis(x, y, z)
+
+func _get_fk_pose(bi: int) -> Transform3D:
+	var chain: Array[int] = []
+	var cur := bi
+	while cur >= 0:
+		chain.push_front(cur)
+		cur = skeleton.get_bone_parent(cur)
+	var xf := Transform3D.IDENTITY
+	for id in chain:
+		xf = xf * skeleton.get_bone_pose(id)
+	return xf
+
+func _aim_bone_global(bi: int, target_dir_sk: Vector3, hint_up: Vector3) -> void:
+	if bi < 0: return
+	var p := skeleton.get_bone_parent(bi)
+	var parent_b := _get_fk_pose(p).basis if p >= 0 else Basis.IDENTITY
+	var desired_b := _basis_along_x(target_dir_sk, hint_up)
+	skeleton.set_bone_pose_rotation(bi, (parent_b.inverse() * desired_b).get_rotation_quaternion())
+
+func _solve_arm_ik(b_upper: int, b_fore: int, b_hand: int, target_sk: Vector3, elbow_pole_sk: Vector3) -> void:
+	if b_upper < 0 or b_fore < 0 or b_hand < 0:
+		return
+	var sh_pos := _get_fk_pose(b_upper).origin
+	var rest_u := skeleton.get_bone_global_rest(b_upper).origin
+	var rest_f := skeleton.get_bone_global_rest(b_fore).origin
+	var rest_h := skeleton.get_bone_global_rest(b_hand).origin
+	var l1 := rest_u.distance_to(rest_f)
+	var l2 := rest_f.distance_to(rest_h)
+	var to_t := target_sk - sh_pos
+	var d := clampf(to_t.length(), 0.08, (l1 + l2) * 0.992)
+	var dir := to_t.normalized()
+	var cos_a := clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
+	var sin_a := sqrt(maxf(0.0, 1.0 - cos_a * cos_a))
+	var pole_proj := (elbow_pole_sk - sh_pos)
+	pole_proj -= dir * pole_proj.dot(dir)
+	if pole_proj.length_squared() < 1e-5:
+		pole_proj = Vector3(0, -1, 0)
+	else:
+		pole_proj = pole_proj.normalized()
+	var elbow_pos := sh_pos + dir * (l1 * cos_a) + pole_proj * (l1 * sin_a)
+	var u_dir := elbow_pos - sh_pos
+	var f_dir := target_sk - elbow_pos
+	_aim_bone_global(b_upper, u_dir, Vector3.UP)
+	var real_elbow := _get_fk_pose(b_fore).origin
+	_aim_bone_global(b_fore, target_sk - real_elbow, Vector3.UP)
+	_aim_bone_global(b_hand, target_sk - real_elbow, Vector3.UP)
+
+func _apply_als_modifier() -> void:
 	if skeleton == null:
 		return
-	# 1. Pelvis crouch / crawl / jump drop
+	# 1. Strip horizontal Pelvis drift unconditionally + apply crouch/prone vertical drop
 	if b_pelvis >= 0:
 		var pp := skeleton.get_bone_pose_position(b_pelvis)
-		pp.y -= crouch_blend * 0.28 + prone_blend * 0.62
+		pp.x = 0.0
+		pp.z = 0.0
+		pp.y = clampf(pp.y, 0.80, 0.95) - crouch_blend * 0.28 - prone_blend * 0.58
 		skeleton.set_bone_pose_position(b_pelvis, pp)
 
-	# 2. ALS Spine: lean/peek + sprint lean + velocity banking + crouch hunch + aim pitch
-	var pitch_sp := aim_pitch * 0.45 * (0.4 + 0.6 * aim_blend)
-	_add_bone_rot(b_spine, Vector3(0.0, 0.0, -sprint_blend * 0.16 - crouch_blend * 0.26 - vault_blend * 0.35), 1.0)
-	_add_bone_rot(b_spine1, Vector3(lean_amt * 0.22 + strafe_lean * 0.08, 0.0, -pitch_sp * 0.5), 1.0)
-	_add_bone_rot(b_spine2, Vector3(lean_amt * 0.18, 0.0, -pitch_sp * 0.5), 1.0)
-	_add_bone_rot(b_head, Vector3(0.0, 0.0, -pitch_sp * 0.4 + crouch_blend * 0.22 + prone_blend * 0.65), 1.0)
+	# 2. Spine lean, sprint pitch, aim pitch, crouch hunch (Bip01 Spine X=up, Y=fwd(+Z), Z=left(+X))
+	var pitch_sp := aim_pitch * 0.42
+	if b_spine >= 0:
+		var q := skeleton.get_bone_pose_rotation(b_spine)
+		q = q * Quaternion.from_euler(Vector3(0.0, 0.0, sprint_blend * 0.14 + crouch_blend * 0.20 + vault_blend * 0.28))
+		skeleton.set_bone_pose_rotation(b_spine, q)
+	if b_spine1 >= 0:
+		var q1 := skeleton.get_bone_pose_rotation(b_spine1)
+		q1 = q1 * Quaternion.from_euler(Vector3(-lean_amt * 0.22 - strafe_lean * 0.08, 0.0, pitch_sp * 0.45))
+		skeleton.set_bone_pose_rotation(b_spine1, q1)
+	if b_spine2 >= 0:
+		var q2 := skeleton.get_bone_pose_rotation(b_spine2)
+		q2 = q2 * Quaternion.from_euler(Vector3(-lean_amt * 0.16, 0.0, pitch_sp * 0.45))
+		skeleton.set_bone_pose_rotation(b_spine2, q2)
 
-	# 3. Crouch knee/thigh tuck (authentic tactical squat!)
-	if crouch_blend > 0.01:
+	# 3. Crouch knee/thigh tuck (in skeleton space avatar faces +Z, right=-X, left=+X)
+	if crouch_blend > 0.02:
 		var cr := crouch_blend * (1.0 - prone_blend)
-		_add_bone_rot(b_l_thigh, Vector3(0.0, 0.0, 0.72), cr)
-		_add_bone_rot(b_r_thigh, Vector3(0.0, 0.0, 0.72), cr)
-		_add_bone_rot(b_l_calf, Vector3(0.0, 0.0, -1.18), cr)
-		_add_bone_rot(b_r_calf, Vector3(0.0, 0.0, -1.18), cr)
-		_add_bone_rot(b_l_foot, Vector3(0.0, 0.0, 0.46), cr)
-		_add_bone_rot(b_r_foot, Vector3(0.0, 0.0, 0.46), cr)
+		_aim_bone_global(b_l_thigh, Vector3(0.10, -0.58, 0.81).lerp(Vector3(0.08, -1.0, 0.04), 1.0 - cr), Vector3.FORWARD)
+		_aim_bone_global(b_r_thigh, Vector3(-0.10, -0.62, 0.78).lerp(Vector3(-0.08, -1.0, 0.04), 1.0 - cr), Vector3.FORWARD)
+		_aim_bone_global(b_l_calf, Vector3(0.04, -0.92, -0.38).lerp(Vector3(0.0, -1.0, -0.05), 1.0 - cr), Vector3.FORWARD)
+		_aim_bone_global(b_r_calf, Vector3(-0.04, -0.90, -0.44).lerp(Vector3(0.0, -1.0, -0.05), 1.0 - cr), Vector3.FORWARD)
 
-	# 4. Airborne leg tuck
-	if airborne_blend > 0.01:
-		_add_bone_rot(b_l_thigh, Vector3(0.0, 0.0, 0.42), airborne_blend)
-		_add_bone_rot(b_r_thigh, Vector3(0.0, 0.0, 0.18), airborne_blend)
-		_add_bone_rot(b_l_calf, Vector3(0.0, 0.0, -0.78), airborne_blend)
-		_add_bone_rot(b_r_calf, Vector3(0.0, 0.0, -0.52), airborne_blend)
+	# 4. Airborne tuck
+	if airborne_blend > 0.05:
+		var ab := airborne_blend
+		_aim_bone_global(b_l_thigh, Vector3(0.08, -0.78, 0.62), Vector3.FORWARD)
+		_aim_bone_global(b_r_thigh, Vector3(-0.08, -0.92, 0.36), Vector3.FORWARD)
+		_aim_bone_global(b_l_calf, Vector3(0.0, -0.72, -0.69 * ab), Vector3.FORWARD)
+		_aim_bone_global(b_r_calf, Vector3(0.0, -0.84, -0.52 * ab), Vector3.FORWARD)
 
-	# 5. Prone crawl limb cycle
-	if prone_blend > 0.01:
-		var sw := sin(crawl_phase) * 0.35
-		_add_bone_rot(b_l_thigh, Vector3(0.0, sw, 0.12), prone_blend)
-		_add_bone_rot(b_r_thigh, Vector3(0.0, -sw, 0.12), prone_blend)
-		_add_bone_rot(b_l_calf, Vector3(0.0, 0.0, -0.35 - absf(sw) * 0.4), prone_blend)
-		_add_bone_rot(b_r_calf, Vector3(0.0, 0.0, -0.35 - absf(sw) * 0.4), prone_blend)
-
-	# 6. Rifle carry / ADS / Reload / Vault upper-body pose!
-	if has_weapon or vault_blend > 0.01:
-		var arm_w := clampf(0.85 - sprint_blend * 0.35 + ads_blend * 0.25, 0.0, 1.0)
-		var rel_dip := 0.0
-		var rel_l_move := 0.0
-		if reload_prog >= 0.0:
-			rel_dip = sin(clampf(reload_prog, 0.0, 1.0) * PI) * 0.42
-			rel_l_move = sin(clampf(reload_prog * 1.4, 0.0, 1.0) * PI) * 0.35
-		var v_reach := vault_blend * 0.85
-		# Right arm holding pistol grip / raising to shoulder on ADS
-		_add_bone_rot(b_r_uarm, Vector3(-0.35, -0.55 - ads_blend * 0.2, 0.95 - sprint_blend * 0.45 + recoil_kick * 0.18 - rel_dip * 0.3 + v_reach), arm_w)
-		_add_bone_rot(b_r_farm, Vector3(0.0, -0.65, 0.55 + ads_blend * 0.25), arm_w)
-		# Left arm supporting handguard / dipping during mag-swap reload
-		_add_bone_rot(b_l_uarm, Vector3(0.42, 0.82, 1.05 - sprint_blend * 0.35 - rel_l_move + v_reach), arm_w)
-		_add_bone_rot(b_l_farm, Vector3(0.0, 0.55, 0.72 + rel_l_move * 0.8), arm_w)
-
-func attach_weapon(gun: Node3D) -> void:
-	has_weapon = (gun != null)
-	if hand_attach:
-		for c in hand_attach.get_children():
-			c.queue_free()
-		if gun:
-			gun.position = Vector3(0.04, 0.02, -0.10)
-			gun.rotation = Vector3(-0.1, -PI * 0.5, 0.0)
-			hand_attach.add_child(gun)
+	# 5. Analytical 2-Bone IK locking BOTH hands cleanly to rifle pistol grip & foregrip!
+	if has_weapon or vault_blend > 0.05:
+		# Convert SoldierRig-local grip targets (fwd=-Z, right=+X) into Skeleton3D space (rotated PI -> fwd=+Z, right=-X!)
+		var t_r := Vector3(-grip_r_local.x, grip_r_local.y, -grip_r_local.z)
+		var t_l := Vector3(-grip_l_local.x, grip_l_local.y, -grip_l_local.z)
+		if vault_blend > 0.05:
+			t_r = t_r.lerp(Vector3(-0.28, 1.55, 0.45), vault_blend)
+			t_l = t_l.lerp(Vector3(0.28, 1.55, 0.45), vault_blend)
+		# Natural downward/outward elbow poles in Skeleton3D space
+		var pole_r := Vector3(-0.55, 1.02, -0.18)
+		var pole_l := Vector3(0.42, 0.96, 0.05)
+		_solve_arm_ik(b_r_uarm, b_r_farm, b_r_hand, t_r, pole_r)
+		_solve_arm_ik(b_l_uarm, b_l_farm, b_l_hand, t_l, pole_l)
 
 func _build_fallback(tint: Color) -> void:
 	fallback_mode = true
@@ -390,3 +486,10 @@ func _collect_meshes(node: Node, out: Array[Node]) -> void:
 		out.append(node)
 	for c in node.get_children():
 		_collect_meshes(c, out)
+
+
+class _ALSModifier extends SkeletonModifier3D:
+	var rig: SoldierRig
+	func _process_modification() -> void:
+		if rig:
+			rig._apply_als_modifier()
