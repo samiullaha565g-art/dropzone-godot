@@ -41,44 +41,58 @@ func _ready() -> void:
 
 	_reset_match()
 
+var _env: Environment
+
 func _setup_environment() -> void:
-	var env := Environment.new()
-	var sky := Sky.new()
-	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color(0.18, 0.42, 0.74)
-	sm.sky_horizon_color = Color(0.76, 0.82, 0.86)
-	sm.ground_bottom_color = Color(0.32, 0.30, 0.24)
-	sm.ground_horizon_color = Color(0.68, 0.74, 0.76)
-	sm.sun_angle_max = 32.0
-	sky.sky_material = sm
-	env.sky = sky
-	env.background_mode = Environment.BG_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.08
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.75
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.76, 0.82, 0.88)
-	env.fog_density = 0.0045
-	env.glow_enabled = true
-	env.glow_intensity = 0.25
+	_env = Environment.new()
+	set_hdri_sky("day")
+	_env.background_mode = Environment.BG_SKY
+	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	_env.tonemap_exposure = 1.04
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	_env.ambient_light_energy = 0.85
+	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	_env.fog_enabled = true
+	_env.fog_light_color = Color(0.76, 0.83, 0.90)
+	_env.fog_density = 0.0038
+	_env.glow_enabled = true
+	_env.glow_intensity = 0.22
 
 	var we := WorldEnvironment.new()
-	we.environment = env
+	we.environment = _env
 	add_child(we)
 
 	sun = DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.94, 0.83)
-	sun.light_energy = 1.45
-	sun.rotation_degrees = Vector3(-48, 38, 0)
+	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_energy = 1.65
+	sun.rotation_degrees = Vector3(-44, 38, 0)
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 110.0
+	sun.directional_shadow_max_distance = 115.0
 	add_child(sun)
+
+func set_hdri_sky(mode: String) -> void:
+	if _env == null:
+		return
+	var p := "res://assets/hdri/sky_meadow_1k.hdr" if mode == "meadow" else "res://assets/hdri/sky_day_1k.hdr"
+	var sky := Sky.new()
+	if ResourceLoader.exists(p):
+		var pm := PanoramaSkyMaterial.new()
+		pm.panorama = load(p)
+		sky.sky_material = pm
+		if sun:
+			sun.light_color = Color(1.0, 0.88, 0.72) if mode == "meadow" else Color(1.0, 0.95, 0.86)
+			sun.rotation_degrees = Vector3(-26, 62, 0) if mode == "meadow" else Vector3(-44, 38, 0)
+	else:
+		var sm := ProceduralSkyMaterial.new()
+		sm.sky_top_color = Color(0.18, 0.42, 0.74)
+		sm.sky_horizon_color = Color(0.76, 0.82, 0.86)
+		sky.sky_material = sm
+	_env.sky = sky
 
 func _on_play() -> void:
 	player.game_started = true
 	hud.sync_weapon_hud()
-	hud.push_feed("Native Godot 4 Vulkan · Move to test Idle→Walk→Run!", "loot")
+	hud.push_feed("Godot 4.8 HDR · Rocketbox Human + ALS Locomotion!", "loot")
 
 func _on_refill() -> void:
 	player.ammo = {"556": 180, "762": 120, "9mm": 180, "12g": 32}
@@ -100,13 +114,23 @@ func _clear_loot() -> void:
 func _add_loot(x: float, z: float, ltype: String, data: Dictionary, y: float = 0.0) -> void:
 	var g := Node3D.new()
 	g.position = Vector3(x, y, z)
-	var mesh: Node3D
+	var mesh: Node3D = null
 	if ltype == "weapon":
 		mesh = GunBuilder.build(data["w_id"])
 		mesh.rotation.z = PI * 0.5
 		mesh.scale = Vector3.ONE * 1.15
 		mesh.position.y = 0.14
-	else:
+	elif ltype == "ammo":
+		var scn := WorldBuilder._get_cc0_model("ammo_box")
+		if scn:
+			mesh = scn.instantiate() as Node3D
+			mesh.scale = Vector3.ONE * 0.9
+	elif ltype == "heal":
+		var scn := WorldBuilder._get_cc0_model("medical_box")
+		if scn:
+			mesh = scn.instantiate() as Node3D
+			mesh.scale = Vector3.ONE * 0.9
+	if mesh == null:
 		var mi := MeshInstance3D.new()
 		var bm := BoxMesh.new()
 		var mat := StandardMaterial3D.new()
@@ -172,22 +196,22 @@ func _spawn_bots() -> void:
 
 	for d in [Vector3(-27, 0, 20), Vector3(-23, 0, 28), Vector3(-19, 0, 36), Vector3(-28, 0, 42)]:
 		var b := BotController.new()
-		b.setup("dummy", d, 0.0, 0.0, 1, 1, Color(0.81, 0.79, 0.74))
+		b.setup("dummy", d, 0.0, 0.0, 1, 1, Color(0.82, 0.80, 0.75), 3)
 		b.bot_hit.connect(_on_bot_hit)
 		add_child(b)
 		bots.append(b)
 
 	var patrols := [
-		[Vector3(-7, 0, -19), 4.0, 3.0, 2, 2, Color(0.65, 0.31, 0.27)],
-		[Vector3(-22, 0, -26), 3.0, 2.0, 1, 1, Color(0.60, 0.50, 0.38)],
-		[Vector3(18, 0, -21), 4.0, 2.0, 1, 2, Color(0.38, 0.44, 0.50)],
-		[Vector3(16, 0, -4), 5.0, 2.0, 2, 1, Color(0.65, 0.31, 0.27)],
-		[Vector3(10, 0, 18), 4.0, 4.0, 1, 2, Color(0.60, 0.50, 0.38)],
-		[Vector3(-4, 0, 19), 5.0, 3.0, 1, 1, Color(0.38, 0.44, 0.50)],
+		[Vector3(-7, 0, -19), 4.0, 3.0, 2, 2, Color(1, 1, 1), 1],
+		[Vector3(-22, 0, -26), 3.0, 2.0, 1, 1, Color(1, 1, 1), 2],
+		[Vector3(18, 0, -21), 4.0, 2.0, 1, 2, Color(1, 1, 1), 3],
+		[Vector3(16, 0, -4), 5.0, 2.0, 2, 1, Color(1, 1, 1), 1],
+		[Vector3(10, 0, 18), 4.0, 4.0, 1, 2, Color(1, 1, 1), 2],
+		[Vector3(-4, 0, 19), 5.0, 3.0, 1, 1, Color(1, 1, 1), 3],
 	]
 	for p in patrols:
 		var b := BotController.new()
-		b.setup("bot", p[0], p[1], p[2], p[3], p[4], p[5])
+		b.setup("bot", p[0], p[1], p[2], p[3], p[4], p[5], p[6])
 		b.player_ref = player
 		b.ballistics_ref = ballistics
 		b.bots_fire_back = hud.bots_fire_back

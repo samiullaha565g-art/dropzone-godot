@@ -26,7 +26,7 @@ var player_ref: Node3D = null
 var ballistics_ref: Ballistics = null
 var bots_fire_back := false
 
-func setup(p_kind: String, pos: Vector3, rx: float, rz: float, p_helmet: int, p_vest: int, p_tint: Color) -> void:
+func setup(p_kind: String, pos: Vector3, rx: float, rz: float, p_helmet: int, p_vest: int, p_tint: Color, avatar_idx: int = 1) -> void:
 	kind = p_kind
 	home_pos = pos
 	position = pos
@@ -39,8 +39,10 @@ func setup(p_kind: String, pos: Vector3, rx: float, rz: float, p_helmet: int, p_
 	fire_cd = randf_range(1.4, 2.8)
 
 	rig = SoldierRig.new()
-	rig.setup(tint, false)
+	rig.setup(avatar_idx, tint, false)
 	add_child(rig)
+	if kind == "bot":
+		rig.attach_weapon(GunBuilder.build("akm"))
 
 	# Body hitbox Area3D
 	body_area = Area3D.new()
@@ -128,4 +130,4 @@ func _physics_process(delta: float) -> void:
 					SFX.play_3d("ump", ox, -10.0, 55.0)
 					ballistics_ref.spawn_bullet(ox, dir, {"vel": 85.0, "grav": 12.0, "drag": 0.15, "dmg": 10.0, "head_mult": 1.3}, "bot")
 					fire_cd = randf_range(0.95, 1.8)
-	rig.play_anim("Walk" if moving else "Idle", 0.18, 1.0)
+	rig.update_locomotion(2.25 if moving else 0.0, false, 0)

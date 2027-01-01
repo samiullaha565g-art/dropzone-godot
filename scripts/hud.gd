@@ -165,7 +165,7 @@ func _build_start_overlay() -> void:
 	_start_panel.add_child(vb)
 
 	var kicker := Label.new()
-	kicker.text = "GODOT 4.8 · NATIVE VULKAN MOBILE · ARM64"
+	kicker.text = "GODOT 4.8 · HDR PBR · REAL HUMAN RIG · v0.2"
 	kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	kicker.add_theme_color_override("font_color", GOLD)
 	kicker.add_theme_font_size_override("font_size", 14)
@@ -179,7 +179,7 @@ func _build_start_overlay() -> void:
 	vb.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "Native CharacterBody3D locomotion, rigged Soldier.glb, normal-mapped PBR compound, MultiMesh grass, swept parabolic bullet drop, layered WAV foley & 10-finger multitouch."
+	sub.text = "Photorealistic human soldiers with ALS-style AnimationTree (stroll/walk/run/turn/crouch/prone/crawl/vault/lean/aim/reload), Poly Haven HDRI skies, 1K PBR normal+roughness+AO maps, sculpted terrain, real 3D fir trees, ferns & grass."
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_color_override("font_color", Color(0.92, 0.94, 0.96, 0.92))
@@ -205,7 +205,7 @@ func _build_start_overlay() -> void:
 	vb.add_child(play_btn)
 
 	var cred := Label.new()
-	cred.text = "Soldier.glb sourced from Three.js examples (Mixamo / Adobe character & animations) for prototype testing."
+	cred.text = "Characters & mocap: Microsoft Rocketbox (MIT). HDRIs, PBR textures & 3D nature/props: Poly Haven (CC0)."
 	cred.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cred.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92, 0.68))
 	cred.add_theme_font_size_override("font_size", 11)
@@ -248,6 +248,9 @@ func _build_settings_modal() -> void:
 	_add_toggle(vb, "Bots Fire Back", false, func(on):
 		bots_fire_back = on
 		if main_ref: main_ref.set_bots_fire_back(on)
+	)
+	_add_toggle(vb, "Golden-Hour Meadow HDRI", false, func(on):
+		if main_ref: main_ref.set_hdri_sky("meadow" if on else "day")
 	)
 	_add_toggle(vb, "Sound FX", true, func(on): SFX.enabled = on)
 
@@ -611,7 +614,7 @@ class _HUDCanvas extends Control:
 		var mc := Vector2(m_cx, m_cz)
 		draw_colored_polygon(PackedVector2Array([mc, mc + fwd2 * 22 - side2 * 12, mc + fwd2 * 22 + side2 * 12]), Color(1, 1, 1, 0.22))
 		draw_colored_polygon(PackedVector2Array([mc + fwd2 * 6, mc - fwd2 * 4 - side2 * 4.5, mc - fwd2 * 4 + side2 * 4.5]), Color.WHITE)
-		draw_string(font, Vector2(mm.position.x + 6, mm.end.y - 6), "GODOT 4 · v0.1", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.85))
+		draw_string(font, Vector2(mm.position.x + 6, mm.end.y - 6), "GODOT 4 · v0.2", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.85))
 
 		# HP + Boost + Armor badges above bottom weapon bar
 		var bar_w := 360.0
