@@ -134,6 +134,7 @@ func _physics_process(delta: float) -> void:
 		if d > 0.18:
 			position += diff.normalized() * minf(d, 2.25 * delta)
 			moving = true
+		position.y = WorldBuilder.terrain_height(position.x, position.z)
 		if player_ref:
 			var to_p := player_ref.global_position - global_position
 			to_p.y = 0.0

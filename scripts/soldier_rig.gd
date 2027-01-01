@@ -365,7 +365,7 @@ func _update_weapon_pivot() -> void:
 	var base_pos: Vector3 = prof["base"] + Vector3(lean_amt * 0.14, -crouch_drop, 0.0)
 	# When firing while running (aim_blend=1), keep rifle raised to hip-fire instead of chest carry!
 	var carry_sprint := sprint_blend * (1.0 - aim_blend * 0.82)
-	var sprint_off := Vector3(-0.07, -0.09, 0.04) * carry_sprint
+	var sprint_off := Vector3(-0.04, -0.06, 0.06) * carry_sprint
 	var ads_off := Vector3(-0.05, 0.11, 0.02) * ads_blend
 	var rel_off := Vector3.ZERO
 	var rel_tilt := 0.0
@@ -377,13 +377,13 @@ func _update_weapon_pivot() -> void:
 		rel_tilt = arc * 0.44
 
 	var recoil_z := recoil_kick * float(prof["kick_z"])
-	var bob_amp := (0.024 if run_blend > 0.3 else 0.012) * (1.0 - ads_blend * 0.8)
+	var bob_amp := (0.020 if run_blend > 0.3 else 0.011) * (1.0 - ads_blend * 0.8)
 	var sway_y := sin(walk_phase * 2.0) * bob_amp
 	var sway_x := cos(walk_phase) * bob_amp * 0.45
 	weapon_pivot.position = base_pos + sprint_off + ads_off + rel_off + Vector3(sway_x, sway_y, recoil_z)
 
-	var pitch_x := clampf(aim_pitch, -0.9, 0.9) * (1.0 - carry_sprint * 0.8) - carry_sprint * 0.25 + recoil_kick * float(prof["climb_x"])
-	var yaw_y := carry_sprint * 0.58 - rel_tilt * 0.32
+	var pitch_x := clampf(aim_pitch, -0.9, 0.9) * (1.0 - carry_sprint * 0.8) - carry_sprint * 0.22 + recoil_kick * float(prof["climb_x"])
+	var yaw_y := carry_sprint * 0.46 - rel_tilt * 0.32
 	var roll_z := -lean_amt * 0.18 + rel_tilt * 0.55
 	weapon_pivot.rotation = Vector3(pitch_x, yaw_y, roll_z)
 
@@ -512,59 +512,58 @@ func _solve_arm_ik(b_upper: int, b_fore: int, b_hand: int, target_sk: Vector3, e
 	_aim_bone_global(b_hand, target_sk - real_elbow, Vector3.UP)
 
 func _apply_run_legs(w: float) -> void:
-	# Athletic running biomechanics in Skeleton3D space (+Z fwd, -Y down, +X left)
+	# Natural grounded tactical sprint biomechanics in Skeleton3D space (+Z fwd, -Y down, +X left)
 	var ph := walk_phase
 	for side in [0, 1]:
 		var p := ph if side == 0 else (ph + PI)
 		var s := sin(p)
 		var c := cos(p)
-		var lat := 0.06 if side == 0 else -0.06
-		# Thigh drives high forward (+Z) and kicks back (-Z)
-		var th_z := 0.72 * s if s >= 0.0 else 0.54 * s
-		var th_y := -0.76 + 0.16 * maxf(0.0, s)
-		# Calf bends deeply during swing recovery, extends before heel strike
-		var swing_bend := clampf(0.45 - 0.55 * s + 0.35 * c, 0.0, 1.0)
-		var cf_z := lerpf(0.18, -0.84, swing_bend)
-		var cf_y := lerpf(-0.98, -0.54, swing_bend)
+		var lat := 0.05 if side == 0 else -0.05
+		var th_z := 0.48 * s if s >= 0.0 else 0.36 * s
+		var th_y := -0.86 + 0.08 * maxf(0.0, s)
+		var swing_bend := clampf(0.35 - 0.50 * s + 0.28 * c, 0.0, 1.0)
+		var cf_z := lerpf(0.16, -0.62, swing_bend)
+		var cf_y := lerpf(-0.98, -0.76, swing_bend)
+		var ft_dir := Vector3(lat * 0.2, -0.22 + 0.16 * s, 0.96)
 		var b_th := b_l_thigh if side == 0 else b_r_thigh
 		var b_cf := b_l_calf if side == 0 else b_r_calf
+		var b_ft := b_l_foot if side == 0 else b_r_foot
 		_blend_bone_dir(b_th, Vector3(lat, th_y, th_z), Vector3.FORWARD, w)
 		_blend_bone_dir(b_cf, Vector3(lat * 0.4, cf_y, cf_z), Vector3.FORWARD, w)
+		_blend_bone_dir(b_ft, ft_dir, Vector3.UP, w * 0.75)
 
 func _apply_crouch_legs(cr: float) -> void:
-	# Animated crouch idle + crouch-walk stride!
+	# Grounded tactical crouch idle + crouch-walk stride (feet stay at y ~ 0.05m, never sink!)
 	var cm := clampf(move_speed / 2.6, 0.0, 1.0)
 	var ph := walk_phase
 	var l_sw := sin(ph) * cm
 	var r_sw := sin(ph + PI) * cm
-	# Idle squat has slight asymmetric stance; moving swings bent knees cleanly
-	var l_th := Vector3(0.09, -0.58 + 0.08 * l_sw, 0.66 + 0.36 * l_sw)
-	var r_th := Vector3(-0.09, -0.62 + 0.08 * r_sw, 0.52 + 0.36 * r_sw)
-	var l_cf := Vector3(0.04, -0.82, -0.58 + 0.30 * cos(ph) * cm)
-	var r_cf := Vector3(-0.04, -0.80, -0.66 + 0.30 * cos(ph + PI) * cm)
+	var l_th := Vector3(0.10, -0.58 + 0.07 * maxf(0.0, l_sw), 0.70 + 0.24 * l_sw)
+	var r_th := Vector3(-0.10, -0.60 + 0.07 * maxf(0.0, r_sw), 0.56 + 0.24 * r_sw)
+	var l_cf := Vector3(0.03, -0.84, -0.44 - 0.20 * maxf(0.0, -cos(ph)) * cm)
+	var r_cf := Vector3(-0.03, -0.84, -0.48 - 0.20 * maxf(0.0, -cos(ph + PI)) * cm)
 	_blend_bone_dir(b_l_thigh, l_th, Vector3.FORWARD, cr)
 	_blend_bone_dir(b_r_thigh, r_th, Vector3.FORWARD, cr)
 	_blend_bone_dir(b_l_calf, l_cf, Vector3.FORWARD, cr)
 	_blend_bone_dir(b_r_calf, r_cf, Vector3.FORWARD, cr)
+	_blend_bone_dir(b_l_foot, Vector3(0.03, -0.14, 0.98), Vector3.UP, cr * 0.85)
+	_blend_bone_dir(b_r_foot, Vector3(-0.03, -0.14, 0.98), Vector3.UP, cr * 0.85)
 
 func _apply_jump_legs(ab: float) -> void:
 	# Differentiate Stand Jump (0), Walk Jump (1), and Running Jump (2)
 	var fall_t := clampf((-air_vel_y - 1.5) / 5.5, 0.0, 1.0)
 	var l_th: Vector3; var r_th: Vector3; var l_cf: Vector3; var r_cf: Vector3
 	if jump_mode == 2:
-		# Running leap / hurdle: high lead knee, stretched trailing leg
-		l_th = Vector3(0.08, -0.54, 0.84).lerp(Vector3(0.08, -0.78, 0.55), fall_t)
-		r_th = Vector3(-0.08, -0.84, -0.52).lerp(Vector3(-0.08, -0.94, 0.12), fall_t)
-		l_cf = Vector3(0.0, -0.56, -0.82).lerp(Vector3(0.0, -0.88, -0.45), fall_t)
-		r_cf = Vector3(0.0, -0.78, -0.62).lerp(Vector3(0.0, -0.92, -0.35), fall_t)
+		l_th = Vector3(0.08, -0.58, 0.78).lerp(Vector3(0.08, -0.80, 0.52), fall_t)
+		r_th = Vector3(-0.08, -0.84, -0.48).lerp(Vector3(-0.08, -0.94, 0.12), fall_t)
+		l_cf = Vector3(0.0, -0.62, -0.78).lerp(Vector3(0.0, -0.88, -0.42), fall_t)
+		r_cf = Vector3(0.0, -0.80, -0.58).lerp(Vector3(0.0, -0.92, -0.32), fall_t)
 	elif jump_mode == 1:
-		# Walk jump: moderate natural stride split
-		l_th = Vector3(0.08, -0.74, 0.62).lerp(Vector3(0.08, -0.88, 0.36), fall_t)
-		r_th = Vector3(-0.08, -0.90, -0.26).lerp(Vector3(-0.08, -0.95, 0.08), fall_t)
-		l_cf = Vector3(0.0, -0.78, -0.56).lerp(Vector3(0.0, -0.92, -0.32), fall_t)
-		r_cf = Vector3(0.0, -0.88, -0.42).lerp(Vector3(0.0, -0.94, -0.25), fall_t)
+		l_th = Vector3(0.08, -0.76, 0.58).lerp(Vector3(0.08, -0.88, 0.34), fall_t)
+		r_th = Vector3(-0.08, -0.90, -0.24).lerp(Vector3(-0.08, -0.95, 0.08), fall_t)
+		l_cf = Vector3(0.0, -0.80, -0.52).lerp(Vector3(0.0, -0.92, -0.30), fall_t)
+		r_cf = Vector3(0.0, -0.88, -0.40).lerp(Vector3(0.0, -0.94, -0.24), fall_t)
 	else:
-		# Stand jump: balanced hop tuck
 		l_th = Vector3(0.08, -0.82, 0.45)
 		r_th = Vector3(-0.08, -0.88, 0.30)
 		l_cf = Vector3(0.0, -0.82, -0.54)
@@ -577,14 +576,14 @@ func _apply_jump_legs(ab: float) -> void:
 func _apply_als_modifier() -> void:
 	if skeleton == null:
 		return
-	# 1. Strip horizontal Pelvis drift unconditionally + apply run bounce / crouch / prone drop
+	# 1. Strip horizontal Pelvis drift unconditionally + apply grounded run bounce / crouch / prone drop
 	if b_pelvis >= 0:
 		var pp := skeleton.get_bone_pose_position(b_pelvis)
 		pp.x = 0.0
 		pp.z = 0.0
-		var run_bounce := absf(cos(walk_phase)) * 0.045 * run_blend
-		var crouch_bob := absf(sin(walk_phase)) * 0.022 * crouch_blend * clampf(move_speed / 2.6, 0.0, 1.0)
-		pp.y = clampf(pp.y, 0.80, 0.95) + run_bounce - crouch_blend * 0.30 + crouch_bob - prone_blend * 0.58
+		var run_bounce := absf(cos(walk_phase)) * 0.032 * run_blend
+		var crouch_bob := absf(sin(walk_phase)) * 0.018 * crouch_blend * clampf(move_speed / 2.6, 0.0, 1.0)
+		pp.y = clampf(pp.y, 0.82, 0.94) + run_bounce - crouch_blend * 0.22 + crouch_bob - prone_blend * 0.56
 		skeleton.set_bone_pose_position(b_pelvis, pp)
 
 	# 2. Spine lean, sprint pitch, jump pitch, aim pitch, crouch hunch
@@ -593,7 +592,7 @@ func _apply_als_modifier() -> void:
 	var eff_sprint := sprint_blend * (1.0 - aim_blend * 0.65)
 	if b_spine >= 0:
 		var q := skeleton.get_bone_pose_rotation(b_spine)
-		q = q * Quaternion.from_euler(Vector3(0.0, 0.0, eff_sprint * 0.16 + crouch_blend * 0.22 + vault_blend * 0.28 + jump_lean))
+		q = q * Quaternion.from_euler(Vector3(0.0, 0.0, eff_sprint * 0.22 + crouch_blend * 0.20 + vault_blend * 0.28 + jump_lean))
 		skeleton.set_bone_pose_rotation(b_spine, q)
 	if b_spine1 >= 0:
 		var q1 := skeleton.get_bone_pose_rotation(b_spine1)

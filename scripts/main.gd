@@ -48,15 +48,17 @@ func _setup_environment() -> void:
 	set_hdri_sky("day")
 	_env.background_mode = Environment.BG_SKY
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_env.tonemap_exposure = 0.78
+	_env.tonemap_exposure = 0.88
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	_env.ambient_light_energy = 0.52
+	_env.ambient_light_energy = 0.56
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	_env.fog_enabled = true
-	_env.fog_light_color = Color(0.68, 0.76, 0.84)
-	_env.fog_density = 0.0028
+	_env.fog_light_color = Color(0.70, 0.79, 0.88)
+	_env.fog_density = 0.0014
+	_env.fog_aerial_perspective = 0.65
 	_env.glow_enabled = true
-	_env.glow_intensity = 0.18
+	_env.glow_intensity = 0.42
+	_env.glow_bloom = 0.10
 
 	var we := WorldEnvironment.new()
 	we.environment = _env
@@ -64,10 +66,12 @@ func _setup_environment() -> void:
 
 	sun = DirectionalLight3D.new()
 	sun.light_color = Color(1.0, 0.94, 0.84)
-	sun.light_energy = 1.32
+	sun.light_energy = 1.45
 	sun.rotation_degrees = Vector3(-46, 36, 0)
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 115.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_max_distance = 135.0
+	sun.shadow_blur = 1.35
 	add_child(sun)
 
 func set_hdri_sky(mode: String) -> void:
@@ -92,7 +96,7 @@ func set_hdri_sky(mode: String) -> void:
 func _on_play() -> void:
 	player.game_started = true
 	hud.sync_weapon_hud()
-	hud.push_feed("Godot 4.8 HDR · Rocketbox Human + ALS Locomotion!", "loot")
+	hud.push_feed("Godot 4.8 Ultra HD · Dynamic Forest & Town!", "loot")
 
 func _on_refill() -> void:
 	player.ammo = {"556": 180, "762": 120, "9mm": 180, "12g": 32}
@@ -112,6 +116,8 @@ func _clear_loot() -> void:
 	loot_items.clear()
 
 func _add_loot(x: float, z: float, ltype: String, data: Dictionary, y: float = 0.0) -> void:
+	if y == 0.0:
+		y = WorldBuilder.terrain_height(x, z)
 	var g := Node3D.new()
 	g.position = Vector3(x, y, z)
 	var mesh: Node3D = null

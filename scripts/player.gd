@@ -676,7 +676,7 @@ func _update_visuals_and_camera(w_cur) -> void:
 		var cam_pos := desired_pos
 		if hit:
 			cam_pos = anchor - fwd * maxf(0.45, anchor.distance_to(hit["position"]) - 0.25)
-		cam_pos.y = maxf(0.32, cam_pos.y)
+		cam_pos.y = maxf(WorldBuilder.terrain_height(cam_pos.x, cam_pos.z) + 0.35, cam_pos.y)
 		camera.global_position = cam_pos
 		camera.look_at(anchor + fwd * 40.0 + shk, Vector3.UP)
 		camera.rotate_object_local(Vector3.FORWARD, -lean * 0.08)

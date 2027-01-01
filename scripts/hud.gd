@@ -615,7 +615,7 @@ class _HUDCanvas extends Control:
 		var mc := Vector2(m_cx, m_cz)
 		draw_colored_polygon(PackedVector2Array([mc, mc + fwd2 * 22 - side2 * 12, mc + fwd2 * 22 + side2 * 12]), Color(1, 1, 1, 0.22))
 		draw_colored_polygon(PackedVector2Array([mc + fwd2 * 6, mc - fwd2 * 4 - side2 * 4.5, mc - fwd2 * 4 + side2 * 4.5]), Color.WHITE)
-		draw_string(font, Vector2(mm.position.x + 6, mm.end.y - 6), "GODOT 4 · v0.4", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.85))
+		draw_string(font, Vector2(mm.position.x + 6, mm.end.y - 6), "GODOT 4 · v0.5", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.85))
 
 		# HP + Boost + Armor badges above bottom weapon bar
 		var bar_w := 360.0

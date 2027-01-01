@@ -3,8 +3,14 @@
 Native Android **Vulkan Mobile (ARM64)** battle royale shooter prototype built in **Godot 4.8** with PUBG Mobile-style controls, **realistic scanned human soldiers**, **ALS-style locomotion**, **real HDRI lighting**, and **photoscanned CC0 3D nature & props**.
 
 ## Download Android APK
-- **Latest (v0.4.0):** [DropZone-Godot4-v0.4.apk](https://github.com/samiullaha565g-art/dropzone-godot/raw/main/builds/DropZone-Godot4-v0.4.apk) (`ARM64 Vulkan Mobile`, `minSdk 24` / `targetSdk 36`, GPU ETC2/ASTC VRAM textures)
-- Previous: [v0.3.0-godot4](https://github.com/samiullaha565g-art/dropzone-godot/releases/tag/v0.3.0-godot4) · [v0.2.0-godot4](https://github.com/samiullaha565g-art/dropzone-godot/releases/tag/v0.2.0-godot4) · [v0.1.0-godot4](https://github.com/samiullaha565g-art/dropzone-godot/releases/tag/v0.1.0-godot4)
+- **Latest (v0.5.0 Ultra HD):** [DropZone-Godot4-v0.5.apk](https://github.com/samiullaha565g-art/dropzone-godot/raw/main/builds/DropZone-Godot4-v0.5.apk) (`ARM64 Vulkan Mobile`, `minSdk 24` / `targetSdk 36`, 4x MSAA, 4K Shadows, 1K PBR ETC2/ASTC)
+- Previous: [v0.4.0-godot4](https://github.com/samiullaha565g-art/dropzone-godot/releases/tag/v0.4.0-godot4) · [v0.3.0-godot4](https://github.com/samiullaha565g-art/dropzone-godot/releases/tag/v0.3.0-godot4) · [v0.2.0-godot4](https://github.com/samiullaha565g-art/dropzone-godot/releases/tag/v0.2.0-godot4)
+
+## What's New in v0.5.0
+- **Ultra HD Rendering:** Enabled `4x MSAA`, `4096×4096` 4-split directional sun shadows with soft filter quality `3`, subtle ACES sunlight bloom (`glow_bloom = 0.10`), anisotropic texture filtering, and **1024×1024 (`1K`)** PBR textures across terrain, roads, and buildings.
+- **Dynamic Landscape:** Replaced the flat inner ground with a `112×112` undulating rolling-hill & valley mesh (`ConcavePolygonShape3D` trimesh collision + vertex-color meadow/moss/rock slope shading) while keeping road corridors and building pads cleanly graded.
+- **Dense Varied Forest:** Added 2 new CC0 Poly Haven tree species (`tree_small_02_mobile.glb` & `island_tree_02_mobile.glb`) alongside `fir_sapling_mobile.glb` (**145+ varied trees**), `rock_moss_set_01` mossy boulders, `130` shrubs, `180` ferns, and `4,000` 3D grass clumps seated flush on the dynamic terrain.
+- **Fixed Running & Crouching Animations:** Refined sprint stride proportions, foot orientation, forward torso lean, and closer shoulder rifle tuck; raised crouch pelvis height to `0.66m` with backward-angled calves and level feet so boots stay grounded instead of sinking.
 
 ## What's New in v0.4.0
 - **Full Locomotion & Combat Animations (`SoldierRig`):**
