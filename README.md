@@ -2,6 +2,10 @@
 
 Native Android **Vulkan Mobile (ARM64)** battle royale shooter prototype built in **Godot 4.8** with PUBG Mobile-style controls and movement.
 
+
+## Download Android APK
+- [DropZone-Godot4-v0.1.apk](https://github.com/samiullaha565g-art/dropzone-godot/raw/main/builds/DropZone-Godot4-v0.1.apk) (`30 MB`, ARM64 Vulkan Mobile, `minSdk 24` / `targetSdk 36`)
+
 ## Features
 - **Godot 4.8 Vulkan Mobile** native ARM64 renderer (`ACES` tonemap, `ProceduralSkyMaterial`, soft directional shadows, atmospheric fog, `ETC2/ASTC` VRAM textures)
 - **Rigged `Soldier.glb` character** (`Idle` / `Walk` / `Run` looping, speed-matched `AnimationPlayer` crossfading, additive `mixamorig_Spine1` lean/peek bone, `BoneAttachment3D` right-hand weapon mount)
