@@ -1,0 +1,12 @@
+# Godot 4 cache & build artifacts
+.godot/
+*.apk
+*.apk.idsig
+*.aab
+*.import
+android/
+build/
+export_presets.cfg
+*.keystore
+*.tmp
+__pycache__/
